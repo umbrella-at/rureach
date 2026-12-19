@@ -1,9 +1,10 @@
 # rureach
 
 [![Tests](https://img.shields.io/github/actions/workflow/status/umbrella-at/rureach/tests.yml?branch=main&label=tests)](https://github.com/umbrella-at/rureach/actions/workflows/tests.yml)
-[![License](https://img.shields.io/github/license/umbrella-at/rureach)](LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/rureach)](https://pypi.org/project/rureach/)
+[![License](https://img.shields.io/github/license/umbrella-at/rureach)](https://github.com/umbrella-at/rureach/blob/main/LICENSE)
 
-English · [Русский](README.ru.md)
+English · [Русский](https://github.com/umbrella-at/rureach/blob/main/README.ru.md)
 
 Checks whether servers are reachable from Russia and sends alerts to Telegram. It tells three cases apart:
 
@@ -12,6 +13,39 @@ Checks whether servers are reachable from Russia and sends alerts to Telegram. I
 - **outage**: no connection from anywhere.
 
 TSPU is the traffic filtering equipment installed in the networks of Russian operators.
+
+## Quick check
+
+One line, without installation, config, database, Telegram or root (needs [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/)):
+
+```sh
+uvx rureach check 203.0.113.10:443
+pipx run rureach check 203.0.113.10:443
+```
+
+The address goes to check-host.net and Globalping, see [Privacy](https://github.com/umbrella-at/rureach#privacy).
+
+Put the IP and port of your server instead of `203.0.113.10:443`. Up to 10 targets at a time, as `IPv4:port` or `[IPv6]:port`. Host names are refused: rureach does not query DNS. The verdict is the monitor's: check-host nodes in Russia and control nodes in DE and NL, Globalping probes in Russia, DE and NL (5 tests per target). `GLOBALPING_TOKEN` is taken from the environment if it is set, otherwise Globalping is used without a token (250 tests per hour per IP address). check-host does not check IPv6, so an `[IPv6]:port` target is judged by Globalping alone, where IPv6 support is experimental. The command reads no `config.yaml` or `.env` and writes nothing to disk.
+
+```
+адрес                  класс       источники
+203.0.113.10:443       OK          check-host OK (РФ 5/5 успешно); Globalping OK (РФ 3/3 успешно)
+
+ссылки на отчёты и замеры:
+  203.0.113.10:443       check-host https://check-host.net/check-report/<id>
+  203.0.113.10:443       Globalping https://globalping.io/?measurement=<id>
+
+проверено целей: 1, тестов Globalping списано: 5
+```
+
+| exit code | meaning |
+|---|---|
+| 0 | every target is `OK` |
+| 1 | at least one `BLOCKED_RU`, `SPLIT_RU`, `PARTIAL_RU` or `DOWN` |
+| 2 | wrong arguments: not an IP address, no port, a port outside 1-65535, more than 10 targets |
+| 3 | at least one `UNKNOWN` and none of the classes of code 1: the sources gave no data (usually a rate limit), repeat later |
+
+The classes are explained in [State classes](https://github.com/umbrella-at/rureach#state-classes).
 
 The monitor runs as a long-lived systemd service on a server outside Russia. A check is a TCP connection to `ip:port` from nodes in Russia and from control nodes in other countries. The nodes belong to two public services:
 
@@ -24,16 +58,17 @@ There is no own agent inside Russia: only check-host.net and Globalping.
 
 Stack: Python 3.11+, httpx (async), SQLite, YAML config, secrets in `.env`. Telegram is used only through the Bot API `sendMessage`. Telegram messages and the CLI output are in Russian.
 
-- [State classes](#state-classes)
-- [Sources and their limits](#sources-and-their-limits)
-- [Privacy](#privacy)
-- [Try it: one pass without Telegram](#try-it-one-pass-without-telegram)
-- [Server: systemd service](#server-systemd-service)
-- [Telegram bot and chat id](#telegram-bot-and-chat-id)
-- [Configuration](#configuration)
-- [CLI](#cli)
-- [What the monitor does not do](#what-the-monitor-does-not-do)
-- [Development](#development)
+- [Quick check](https://github.com/umbrella-at/rureach#quick-check)
+- [State classes](https://github.com/umbrella-at/rureach#state-classes)
+- [Sources and their limits](https://github.com/umbrella-at/rureach#sources-and-their-limits)
+- [Privacy](https://github.com/umbrella-at/rureach#privacy)
+- [Try it: one pass without Telegram](https://github.com/umbrella-at/rureach#try-it-one-pass-without-telegram)
+- [Server: systemd service](https://github.com/umbrella-at/rureach#server-systemd-service)
+- [Telegram bot and chat id](https://github.com/umbrella-at/rureach#telegram-bot-and-chat-id)
+- [Configuration](https://github.com/umbrella-at/rureach#configuration)
+- [CLI](https://github.com/umbrella-at/rureach#cli)
+- [What the monitor does not do](https://github.com/umbrella-at/rureach#what-the-monitor-does-not-do)
+- [Development](https://github.com/umbrella-at/rureach#development)
 
 ## State classes
 
@@ -118,7 +153,7 @@ The other messages start with `🟠 Блокировка у части сете�
 
 ## Sources and their limits
 
-Both services see the addresses and ports you check and keep the results: see [Privacy](#privacy).
+Both services see the addresses and ports you check and keep the results: see [Privacy](https://github.com/umbrella-at/rureach#privacy).
 
 ### check-host.net
 
@@ -171,7 +206,7 @@ A target counts only if at least one probe in Russia reached it, so a blocked or
 
 ## Privacy
 
-- The address and port of every server in the config go to check-host.net and Globalping: the check runs on their nodes.
+- The address and port of every server in the config, and every target of `rureach check`, go to check-host.net and Globalping: the check runs on their nodes.
 - Both services keep the results, and anyone who has the id or the link can open them. A check-host report (`https://check-host.net/check-report/<id>`) and a Globalping measurement (`https://globalping.io/?measurement=<id>`, or `https://api.globalping.io/v1/measurements/<id>`) show the target address and port and the result of every node. Under the Globalping terms measurement data is public, and measurements are typically kept for up to six months. check-host.net does not publish how long it keeps reports.
 - Telegram alerts end with these links (`🔗 отчёт` for check-host, `🔗 замер` for Globalping), and the alert text itself contains the server address. Anyone who reads the chat or gets a forwarded alert can open the measurements. `rureach check` prints the links too, and the `checks` table of the database keeps the links and the Globalping measurement ids.
 - Nothing else leaves the server: Telegram gets the alert text, and the optional `HEARTBEAT_URL` gets a plain GET request with no data.
@@ -280,7 +315,7 @@ Keep the monitor off the servers it checks: if it runs on one of them, nobody re
 
 ## Configuration
 
-The full example with comments is [`config.example.yaml`](config.example.yaml). Secrets are only in `.env` ([`.env.example`](.env.example)): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and the optional `GLOBALPING_TOKEN` and `HEARTBEAT_URL`. The main keys:
+The full example with comments is [`config.example.yaml`](https://github.com/umbrella-at/rureach/blob/main/config.example.yaml). Secrets are only in `.env` ([`.env.example`](https://github.com/umbrella-at/rureach/blob/main/.env.example)): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and the optional `GLOBALPING_TOKEN` and `HEARTBEAT_URL`. The main keys:
 
 ```yaml
 interval_minutes: 10
@@ -322,9 +357,14 @@ rureach [-c config.yaml] [--env .env] --once
   --once                                one pass over every server and port, prints the class, exits
                                         (no Telegram, no database)
   run                                   main loop
-  check <name|ip> [--port N ...] [--source checkhost|globalping|all]
-                                        one check with a table of nodes, no alerts, no state written
-                                        (Globalping tests are counted in the budget as manual)
+  check IP:port [IP:port ...] [--source checkhost|globalping|all]
+                                        quick check of up to 10 addresses (IPv4:port, [IPv6]:port) with no
+                                        config, .env or database; both sources by default; exit codes in
+                                        "Quick check"
+  check <name> [--port N ...] [--source checkhost|globalping|all]
+                                        a server from the config with a table of nodes, check-host by default,
+                                        no alerts, no state written (Globalping tests are counted in the budget
+                                        as manual); the same exit codes
   status                                state of every server from the database + last Globalping result
   budget [--local]                      Globalping tests over the last hour, what is stopped; + /v1/limits
   test-alert                            test message to Telegram
@@ -356,7 +396,7 @@ The tests need no network: HTTP goes through [respx](https://lundberg.github.io/
 
 ```
 src/rureach/
-  cli.py            commands, --once
+  cli.py            commands, --once, quick check
   config.py         config.yaml + .env
   models.py         Status, NodeResult, SourceResult
   classifier.py     classes per source, combine(), worst of the ports
@@ -371,4 +411,4 @@ src/rureach/
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](https://github.com/umbrella-at/rureach/blob/main/LICENSE).

@@ -1,0 +1,21 @@
+"""What PyPI shows: README.md without the repository around it, and one version everywhere."""
+import re
+import tomllib
+from pathlib import Path
+
+import rureach
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_readme_links_are_absolute():
+    """PyPI renders README.md alone: README.ru.md, LICENSE and #anchors must point to GitHub."""
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    urls = [m.group(3) for m in re.finditer(r"(!?)\[((?:[^\[\]]|\[[^\]]*\])*)\]\(([^)\s]+)\)", text)]
+    assert urls, "no links found: the pattern is broken"
+    assert [u for u in urls if not u.startswith(("https://", "http://", "mailto:"))] == []
+
+
+def test_version_is_the_same_in_pyproject_and_package():
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["version"] == rureach.__version__
