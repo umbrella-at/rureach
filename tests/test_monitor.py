@@ -446,3 +446,22 @@ async def test_target_checkhost_cannot_check_is_not_an_outage(env):
     await rounds(mon, clock, 20, step=120)  # 40 minutes, longer than unavailable_alert_minutes
     assert mon.ch_down_since is None and store.get_meta("checkhost_down_since") is None
     assert not any("check-host.net недоступен" in m for m in notifier.sent)
+
+
+async def test_start_cleans_history_and_says_so_in_the_journal(caplog):
+    """Checks older than history_days go at start; the journal gets how many and the date border (UTC)."""
+    import asyncio
+    import logging
+
+    clock = Clock()  # 2027-01-15 08:00 UTC
+    store = Store(":memory:")
+    for age_days in (31, 30.0001, 29.9999, 1):
+        store.add_check(server="fra-1", ip="203.0.113.10", port=443, source="checkhost", nodes=[],
+                        verdict="OK", ts=clock.t - age_days * 86400)
+    cfg = Config(servers=[], history_days=30)
+    mon = Monitor(cfg, store, StdoutNotifier(), FakeCH(), None, None, clock=clock)
+    with caplog.at_level(logging.INFO, logger="rureach.monitor"), pytest.raises(TimeoutError):
+        await asyncio.wait_for(mon.run(), timeout=0.2)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("чистка истории")]
+    assert lines == ["чистка истории: удалено записей проверок: 2 (старше 30 дн., граница 2026-12-16 08:00 UTC)"]
+    assert store.db.execute("SELECT count(*) FROM checks").fetchone()[0] == 2

@@ -6,7 +6,7 @@ import logging
 import math
 import time
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from . import messages
 from .budget import Budget
@@ -439,9 +439,19 @@ class Monitor:
                 except httpx.HTTPError as e:
                     log.warning("heartbeat: %s", type(e).__name__)
 
+    def cleanup_history(self) -> int:
+        """Delete checks older than history_days and say in the journal how many and up to when."""
+        cutoff = self.clock() - self.cfg.history_days * 86400
+        removed = self.store.cleanup(cutoff)
+        log.info(
+            "чистка истории: удалено записей проверок: %d (старше %d дн., граница %s)",
+            removed, self.cfg.history_days, datetime.fromtimestamp(cutoff, UTC).strftime("%Y-%m-%d %H:%M UTC"),
+        )
+        return removed
+
     async def run(self) -> None:
         await self.refresh_nodes()
-        self.store.cleanup(self.clock() - self.cfg.history_days * 86400)
+        self.cleanup_history()
         servers = list(self.servers.values())
         step = self.cfg.interval_minutes * 60 / max(1, len(servers))
         log.info(

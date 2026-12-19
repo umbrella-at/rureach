@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import ipaddress
 import logging
 import os
@@ -121,14 +122,22 @@ def exit_code(statuses: list[Status]) -> int:
     return EXIT_OK
 
 
-def quick_config(use_globalping: bool) -> Config:
-    """The monitor's defaults with no file at all: no config.yaml, no .env, no database on disk.
+def quick_config(use_globalping: bool, env_file: str | None = None) -> Config:
+    """The monitor's defaults with no config.yaml and no database on disk.
 
-    GLOBALPING_TOKEN comes from the environment if it is set; without it Globalping is used anonymously.
+    GLOBALPING_TOKEN comes from env_file when --env was given explicitly, otherwise from the process environment
+    only: RUREACH_ENV and the default .env are not read, so a quick check through the server wrapper (which sets
+    RUREACH_ENV) does not spend the monitor's token. Without a token Globalping is used anonymously.
     """
     cfg = Config(servers=[], database=":memory:")
     cfg.globalping.enabled = use_globalping
-    cfg.globalping.token = os.environ.get("GLOBALPING_TOKEN") or None
+    if env_file is not None:
+        from dotenv import dotenv_values
+
+        with open(env_file, encoding="utf-8") as f:  # an explicit file that is missing is an error, not "no token"
+            cfg.globalping.token = dotenv_values(stream=f).get("GLOBALPING_TOKEN") or None
+    else:
+        cfg.globalping.token = os.environ.get("GLOBALPING_TOKEN") or None
     return cfg
 
 
@@ -271,7 +280,20 @@ def run_quick_check(args: argparse.Namespace) -> int:
         print(f"ошибка: {e}", file=sys.stderr)
         return EXIT_USAGE
     source = args.source or "all"
-    return asyncio.run(cmd_quick_check(quick_config(use_globalping=source in ("globalping", "all")), targets, source))
+    try:
+        cfg = quick_config(use_globalping=source in ("globalping", "all"), env_file=args.env)
+    except OSError as e:
+        print(file_error(e), file=sys.stderr)
+        return EXIT_USAGE
+    return asyncio.run(cmd_quick_check(cfg, targets, source))
+
+
+def file_error(e: OSError) -> str:
+    if isinstance(e, FileNotFoundError):
+        return f"файл не найден: {e.filename}"
+    if isinstance(e, PermissionError):
+        return f"нет доступа к файлу: {e.filename} (rureach запущен от пользователя {getpass.getuser()})"
+    return f"ошибка чтения {e.filename}: {e.strerror}"
 
 
 def fmt_target(ip: str, port: int) -> str:
@@ -394,7 +416,11 @@ async def cmd_budget(cfg: Config, args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="rureach", description="Мониторинг доступности серверов из РФ")
     p.add_argument("-c", "--config", default=os.environ.get("RUREACH_CONFIG", "config.yaml"))
-    p.add_argument("--env", default=os.environ.get("RUREACH_ENV", ".env"), help="файл с секретами")
+    p.add_argument(
+        "--env", default=None,
+        help="файл с секретами; по умолчанию $RUREACH_ENV или .env. Быстрая проверка IP:порт читает его только "
+             "при явном --env, иначе берёт GLOBALPING_TOKEN из окружения",
+    )
     p.add_argument("--dry-run", action="store_true", help="уведомления в stdout вместо Telegram")
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("--version", action="version", version=__version__)
@@ -408,7 +434,11 @@ def build_parser() -> argparse.ArgumentParser:
     c = sub.add_parser(
         "check",
         help="разовая проверка без уведомлений: IP:порт без конфига или сервер из конфига",
-        description="IP:порт или [IPv6]:порт (до 10 целей): проверка без конфига, .env и БД, вердикт как у монитора. "
+        description="IP:порт или [IPv6]:порт (до 10 целей): проверка без конфига и БД, вердикт как у монитора. "
+                    "GLOBALPING_TOKEN берётся из окружения, а из файла только при явном --env перед check; "
+                    "$RUREACH_ENV и .env по умолчанию не читаются. "
+                    "IPv6: check-host не проверяет TCP по IPv6, такие цели проверяет только Globalping, у которого "
+                    "IPv6 экспериментальный; если в РФ нет пробников с IPv6, итог UNKNOWN и код 3. "
                     "Имя сервера из конфига: проверка его портов с таблицей узлов.",
         epilog="коды выхода: 0 - все цели OK; 1 - есть BLOCKED_RU, SPLIT_RU, PARTIAL_RU или DOWN; "
                "2 - ошибка аргументов или конфига; 3 - есть UNKNOWN и нет проблем из кода 1",
@@ -439,8 +469,9 @@ def main(argv: list[str] | None = None) -> int:
         return run_quick_check(args)
     # --once prints a table to stdout: only warnings go to stderr unless -v is given
     setup_logging(args.verbose, quiet=args.once)
+    env_file = args.env if args.env is not None else os.environ.get("RUREACH_ENV", ".env")
     try:
-        cfg = load_config(args.config, args.env)
+        cfg = load_config(args.config, env_file)
         if args.once:
             return asyncio.run(cmd_once(cfg, args))
         if args.cmd == "run":
@@ -456,8 +487,8 @@ def main(argv: list[str] | None = None) -> int:
     except ConfigError as e:
         print(f"ошибка конфигурации: {e}", file=sys.stderr)
         return 2
-    except FileNotFoundError as e:
-        print(f"файл не найден: {e.filename}", file=sys.stderr)
+    except (FileNotFoundError, PermissionError) as e:
+        print(file_error(e), file=sys.stderr)
         return 2
     return 1
 

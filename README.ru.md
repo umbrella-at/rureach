@@ -23,7 +23,9 @@ pipx run rureach check 203.0.113.10:443
 
 Адрес уходит на check-host.net и в Globalping, подробности в разделе [Приватность](#приватность).
 
-Вместо `203.0.113.10:443` подставьте IP и порт своего сервера. До 10 целей за раз, в виде `IPv4:порт` или `[IPv6]:порт`. Имена хостов не принимаются: rureach не обращается к DNS. Вердикт тот же, что у монитора: узлы check-host в РФ и контрольные в DE и NL, пробники Globalping в РФ, DE и NL (5 тестов на цель). `GLOBALPING_TOKEN` берётся из окружения, если задан, иначе Globalping используется без токена (250 тестов в час на IP-адрес). check-host не проверяет IPv6, поэтому цель `[IPv6]:порт` оценивает только Globalping, у которого поддержка IPv6 экспериментальная. Команда не читает `config.yaml` и `.env` и ничего не пишет на диск.
+Вместо `203.0.113.10:443` подставьте IP и порт своего сервера. До 10 целей за раз, в виде `IPv4:порт` или `[IPv6]:порт`. Имена хостов не принимаются: rureach не обращается к DNS. Вердикт тот же, что у монитора: узлы check-host в РФ и контрольные в DE и NL, пробники Globalping в РФ, DE и NL (5 тестов на цель). `GLOBALPING_TOKEN` берётся из окружения, если задан, иначе Globalping используется без токена (250 тестов в час на IP-адрес). Файл с токеном читается, только если указан явно: `rureach --env ФАЙЛ check 203.0.113.10:443`; `RUREACH_ENV` и `.env` по умолчанию не читаются, поэтому быстрая проверка через обёртку на сервере не тратит токен монитора. Команда не читает `config.yaml` и ничего не пишет на диск.
+
+IPv6: check-host не проверяет TCP по IPv6, поэтому цель `[IPv6]:порт` проверяет только Globalping, у которого поддержка IPv6 экспериментальная. Если у Globalping в РФ нет пробников с IPv6, итог `UNKNOWN` и код выхода 3.
 
 ```
 адрес                  класс       источники
@@ -261,18 +263,18 @@ cd /opt/rureach
 sudo ./deploy/install.sh
 ```
 
-`deploy/install.sh` создаёт системного пользователя `rureach`, venv в `/opt/rureach/.venv` (`uv sync --locked`; если uv придётся скачать Python, он останется в `/opt/rureach/.python`), `/etc/rureach/config.yaml` и `.env` из примеров (только если их ещё нет, с правами `640 root:rureach`), каталог БД `/var/lib/rureach` и systemd unit. Сервис он не запускает. Дальше:
+`deploy/install.sh` создаёт системного пользователя `rureach`, venv в `/opt/rureach/.venv` (`uv sync --locked`; если uv придётся скачать Python, он останется в `/opt/rureach/.python`), `/etc/rureach/config.yaml` и `.env` из примеров (только если их ещё нет, с правами `640 root:rureach`), каталог БД `/var/lib/rureach`, systemd unit и обёртку `/usr/local/bin/rureach` для ручных команд. Сервис он не запускает. Дальше:
 
 ```sh
 sudo nano /etc/rureach/config.yaml
 sudo nano /etc/rureach/.env
-sudo runuser -u rureach -- /opt/rureach/.venv/bin/rureach -c /etc/rureach/config.yaml --env /etc/rureach/.env --once
-sudo runuser -u rureach -- /opt/rureach/.venv/bin/rureach -c /etc/rureach/config.yaml --env /etc/rureach/.env test-alert
+sudo rureach --once
+sudo rureach test-alert
 sudo systemctl enable --now rureach
 journalctl -u rureach -f
 ```
 
-Ручные команды запускайте от `rureach` (через `runuser`): иначе root создаст файл БД, в который сервис не сможет писать. Обновление: `cd /opt/rureach && sudo git pull && sudo ./deploy/install.sh` (перезапустит сервис). Логи пишутся в stderr, под systemd в journald.
+Ручные команды идут через обёртку: `sudo rureach status`, `sudo rureach check ИМЯ`, `sudo rureach --once`. Она запускает rureach от пользователя `rureach` и задаёт в окружении `RUREACH_CONFIG=/etc/rureach/config.yaml` и `RUREACH_ENV=/etc/rureach/.env`, поэтому `-c` и `--env` в командной строке по-прежнему главнее (файл должен быть доступен на чтение пользователю `rureach`). Пользователь важен: если базу откроет root, SQLite может оставить в `/var/lib/rureach` файлы `-wal` и `-shm` с владельцем root, и сервис больше не сможет в неё писать. Быстрая проверка `sudo rureach check IP:порт` не читает `/etc/rureach/.env` и не тратит токен Globalping монитора. Чужой `/usr/local/bin/rureach`, созданный не install.sh, он не перезаписывает. Обновление: `cd /opt/rureach && sudo git pull && sudo ./deploy/install.sh` (перезапустит сервис). Логи пишутся в stderr, под systemd в journald.
 
 `deploy/rureach.service`:
 
@@ -344,7 +346,7 @@ servers:
     primary: 443               # без primary основным считается первый порт
 ```
 
-Неизвестные ключи, повторяющиеся порты и повторяющиеся имена серверов считаются ошибкой конфига. История хранится `history_days` (30) дней.
+Неизвестные ключи, повторяющиеся порты и повторяющиеся имена серверов считаются ошибкой конфига, как и имя сервера с `.`, `:`, `[`, `]` или пробелом: `rureach check` принял бы его за адрес. История хранится `history_days` (30) дней; более старые проверки удаляются при старте, и в журнале видно, сколько и до какой даты.
 
 ## CLI
 
@@ -356,8 +358,9 @@ rureach [-c config.yaml] [--env .env] --once
                                         (без Telegram и без БД)
   run                                   основной цикл
   check IP:порт [IP:порт ...] [--source checkhost|globalping|all]
-                                        быстрая проверка до 10 адресов (IPv4:порт, [IPv6]:порт) без конфига,
-                                        .env и БД; по умолчанию оба источника; коды выхода в «Быстрой проверке»
+                                        быстрая проверка до 10 адресов (IPv4:порт, [IPv6]:порт) без конфига
+                                        и БД, .env только при явном --env; по умолчанию оба источника; коды
+                                        выхода в «Быстрой проверке»
   check <имя> [--port N ...] [--source checkhost|globalping|all]
                                         сервер из конфига с таблицей по узлам, по умолчанию только check-host,
                                         без уведомлений и без записи состояния (тесты Globalping списываются
@@ -368,7 +371,7 @@ rureach [-c config.yaml] [--env .env] --once
   --dry-run                             уведомления печатаются в stdout вместо Telegram
 ```
 
-Переменные окружения: `RUREACH_CONFIG` задаёт значение `-c` по умолчанию (иначе `config.yaml`), `RUREACH_ENV` значение `--env` по умолчанию (иначе `.env`).
+Переменные окружения: `RUREACH_CONFIG` задаёт значение `-c` по умолчанию (иначе `config.yaml`), `RUREACH_ENV` значение `--env` по умолчанию (иначе `.env`). Быстрая проверка `check IP:порт` не использует ни одну из них: `GLOBALPING_TOKEN` она берёт из окружения или из файла, указанного явным `--env`.
 
 Таблицы SQLite: `checks` (каждая проверка с сырыми результатами узлов), `state` (подтверждённое состояние, кандидат, начало простоя, классы портов), `gp_spend` (тесты Globalping для бюджета), `meta` (кэш узлов check-host и его доступность, отсчёты тревог).
 

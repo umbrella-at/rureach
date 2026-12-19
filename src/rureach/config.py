@@ -178,6 +178,9 @@ def _build(cls: type, data: dict[str, Any] | None, section: str) -> Any:
 
 
 SERVER_KEYS = {"name", "ip", "checks", "ports", "primary", "tags"}
+# `rureach check X` takes X for an address when it has one of these characters: a server name has none
+# of them and no whitespace
+FORBIDDEN_NAME_CHARS = ".:[]"
 
 
 def _parse_server(raw: dict[str, Any], idx: int) -> Server:
@@ -189,6 +192,13 @@ def _parse_server(raw: dict[str, Any], idx: int) -> Server:
         if not raw.get(key):
             raise ConfigError(f"servers[{idx}]: не задан {key}")
     name = str(raw["name"])
+    bad = sorted({c for c in name if c in FORBIDDEN_NAME_CHARS or c.isspace()})
+    if bad:
+        shown = " ".join("пробел" if c.isspace() else c for c in bad)
+        raise ConfigError(
+            f"servers[{idx}]: имя {name!r} содержит {shown}; в имени сервера нельзя . : [ ] и пробелы, "
+            "иначе rureach check примет его за адрес"
+        )
     unknown = set(raw) - SERVER_KEYS
     if unknown:
         raise ConfigError(f"{name}: неизвестные ключи {sorted(unknown)}")

@@ -6,9 +6,10 @@ Expected classes follow the README class tables and exit codes the README "Quick
 import os
 import re
 
+import httpx
 import pytest
 import respx
-from conftest import mock_apis
+from conftest import GP, load, mock_apis
 
 import rureach.cli as cli
 from rureach.cli import TargetError, main, parse_target, parse_targets
@@ -36,8 +37,8 @@ def fast(monkeypatch):
     """The real quick_config with the pauses between API requests set to zero."""
     real = cli.quick_config
 
-    def quick_config(use_globalping):
-        cfg = real(use_globalping)
+    def quick_config(use_globalping, env_file=None):
+        cfg = real(use_globalping, env_file)
         cfg.checkhost.min_request_gap_seconds = cfg.checkhost.poll_interval_seconds = 0
         cfg.checkhost.retries = 0
         cfg.globalping.poll_interval_seconds = 0
@@ -173,6 +174,33 @@ def test_ipv6_target_goes_to_globalping_only(capsys, fast, no_secrets):
 
 
 @respx.mock
+def test_ipv6_with_no_suitable_probes_is_unknown_exit_3(capsys, fast, no_secrets):
+    """Globalping answers 422 when no probe fits an IPv6 target; check-host never checks IPv6: UNKNOWN, code 3."""
+    gp_create = respx.post(f"{GP}/v1/measurements").mock(return_value=httpx.Response(
+        422, json={"error": {"type": "no_probes_found", "message": "No suitable probes supporting IPv6 found."}}))
+    ch = respx.route(host="check-host.net")
+    assert main(["check", "[2001:db8::10]:443"]) == 3
+    cls, details = _rows(capsys.readouterr().out)["[2001:db8::10]:443"]
+    assert cls == "UNKNOWN"
+    assert "check-host UNKNOWN (check-host не проверяет IPv6)" in details
+    assert "Globalping UNKNOWN" in details and "HTTP 422" in details
+    assert gp_create.called and not ch.called
+
+
+@respx.mock
+def test_ipv6_answered_only_outside_russia_is_unknown_exit_3(capsys, fast, no_secrets):
+    """The measurement is made, but only the DE and NL probes have IPv6: no Russian result, so no verdict."""
+    final = load("globalping/real_open.json")["final"]
+    final = {**final, "results": [r for r in final["results"] if r["probe"]["country"] != "RU"]}
+    assert [r["probe"]["country"] for r in final["results"]] == ["DE", "NL"]
+    respx.post(f"{GP}/v1/measurements").mock(return_value=httpx.Response(202, json={"id": "m6", "probesCount": 2}))
+    respx.get(f"{GP}/v1/measurements/m6").mock(return_value=httpx.Response(200, json={**final, "id": "m6"}))
+    assert main(["check", "[2001:db8::10]:443"]) == 3
+    cls, details = _rows(capsys.readouterr().out)["[2001:db8::10]:443"]
+    assert cls == "UNKNOWN" and "Globalping UNKNOWN" in details
+
+
+@respx.mock
 def test_source_checkhost_spends_no_globalping(capsys, fast, no_secrets):
     _, gp_create, _ = mock_apis(CASES)
     assert main(["check", "198.51.100.11:443", "--source", "checkhost"]) == 0
@@ -218,6 +246,66 @@ def test_globalping_token_from_environment_only(monkeypatch, fast, no_secrets):
     monkeypatch.setenv("GLOBALPING_TOKEN", "test-token")
     assert main(["check", "198.51.100.11:443"]) == 0
     assert gp_create.calls.last.request.headers["authorization"] == "Bearer test-token"
+
+
+@respx.mock
+def test_explicit_env_file_gives_the_token(tmp_path, monkeypatch, fast, no_secrets):
+    """--env FILE given on the command line: GLOBALPING_TOKEN from that file, even over the environment."""
+    _, gp_create, _ = mock_apis(CASES)
+    env_file = tmp_path / "quick.env"
+    env_file.write_text("GLOBALPING_TOKEN=token-from-file\n")
+    monkeypatch.setenv("GLOBALPING_TOKEN", "token-from-environment")
+    assert main(["--env", str(env_file), "check", "198.51.100.11:443"]) == 0
+    assert gp_create.calls.last.request.headers["authorization"] == "Bearer token-from-file"
+    assert os.environ["GLOBALPING_TOKEN"] == "token-from-environment"  # the file is read, not loaded into os.environ
+
+
+@respx.mock
+def test_without_env_flag_rureach_env_and_dotenv_are_not_read(tmp_path, monkeypatch, fast, no_secrets):
+    """The server wrapper sets RUREACH_ENV: a quick check through it must not spend the monitor's token."""
+    _, gp_create, _ = mock_apis(CASES)
+    monitor_env = tmp_path / "monitor.env"
+    monitor_env.write_text("GLOBALPING_TOKEN=token-of-the-monitor\n")
+    monkeypatch.setenv("RUREACH_ENV", str(monitor_env))
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("GLOBALPING_TOKEN=token-from-dotenv\n")
+    assert main(["check", "198.51.100.11:443"]) == 0
+    assert "authorization" not in gp_create.calls.last.request.headers
+    monkeypatch.setenv("GLOBALPING_TOKEN", "token-from-environment")
+    assert main(["check", "198.51.100.11:443"]) == 0
+    assert gp_create.calls.last.request.headers["authorization"] == "Bearer token-from-environment"
+
+
+@respx.mock
+def test_explicit_env_file_that_is_missing_exits_2_without_requests(tmp_path, capsys, no_secrets):
+    ch_tcp, gp_create, _ = mock_apis(CASES)
+    assert main(["--env", str(tmp_path / "missing.env"), "check", "198.51.100.11:443"]) == 2
+    assert f"файл не найден: {tmp_path / 'missing.env'}" in capsys.readouterr().err
+    assert not ch_tcp.called and not gp_create.called
+
+
+def test_config_commands_still_take_rureach_env(tmp_path, monkeypatch, no_secrets):
+    """--env defaults to None only to tell an explicit flag apart: status, check NAME and run keep RUREACH_ENV."""
+    seen = []
+
+    def load_config(path, env_file):
+        seen.append((path, env_file))
+        raise cli.ConfigError("stop here")
+
+    monkeypatch.setattr(cli, "load_config", load_config)
+    monkeypatch.setenv("RUREACH_CONFIG", "/etc/rureach/config.yaml")
+    monkeypatch.setenv("RUREACH_ENV", "/etc/rureach/.env")
+    assert main(["status"]) == 2
+    assert main(["--env", "/tmp/other.env", "status"]) == 2
+    assert main(["-c", "/tmp/x.yaml", "check", "fra-1"]) == 2
+    monkeypatch.delenv("RUREACH_ENV")
+    assert main(["status"]) == 2
+    assert seen == [
+        ("/etc/rureach/config.yaml", "/etc/rureach/.env"),
+        ("/etc/rureach/config.yaml", "/tmp/other.env"),
+        ("/tmp/x.yaml", "/etc/rureach/.env"),
+        ("/etc/rureach/config.yaml", ".env"),
+    ]
 
 
 def test_quick_config_is_the_monitor_default(no_secrets):

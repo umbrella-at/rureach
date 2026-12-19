@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -114,3 +115,41 @@ def test_heartbeat_url_from_env(tmp_path, monkeypatch):
     p.write_text(SHORT)
     monkeypatch.setenv("HEARTBEAT_URL", "https://hc-ping.com/x")
     assert load_config(p, env_file=None).heartbeat_url == "https://hc-ping.com/x"
+
+
+# ---------------------------------------------------------------- server names
+# `rureach check X` takes X for an address when it has ".", ":" or "[": a name with them could never be checked
+@pytest.mark.parametrize("name, shown", [
+    ("fra.1", "."),
+    ("fra:1", ":"),
+    ("[fra", "["),
+    ("fra]", "]"),
+    ("fra 1", "пробел"),
+    ("fra\t1", "пробел"),
+    ("fra.edge:1", ". :"),
+])
+def test_server_name_with_address_characters_is_a_config_error(tmp_path, capsys, name, shown):
+    from rureach.cli import main
+
+    path = tmp_path / "config.yaml"
+    # a double-quoted YAML string, so that "\\t" becomes a real tab
+    path.write_text(f"database: {tmp_path / 'state.db'}\nservers:\n  - {{name: {json.dumps(name)}, ip: 203.0.113.10, ports: [443]}}\n")
+    assert main(["-c", str(path), "--env", str(tmp_path / "none.env"), "status"]) == 2
+    err = capsys.readouterr().err
+    assert f"ошибка конфигурации: servers[0]: имя {name!r} содержит {shown};" in err
+    assert "в имени сервера нельзя . : [ ] и пробелы, иначе rureach check примет его за адрес" in err
+    assert not (tmp_path / "state.db").exists()
+
+
+def test_server_name_with_hyphen_and_underscore_loads(tmp_path, capsys):
+    from rureach.cli import main
+
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        f"database: {tmp_path / 'state.db'}\n"
+        "servers:\n  - {name: fra-edge-gateway-01, ip: 203.0.113.10, ports: [443]}\n"
+        "  - {name: ams_2, ip: 198.51.100.7, ports: [22]}\n"
+    )
+    assert [s.name for s in load_config(path, env_file=None).servers] == ["fra-edge-gateway-01", "ams_2"]
+    assert main(["-c", str(path), "--env", str(tmp_path / "none.env"), "status"]) == 0
+    assert "fra-edge-gateway-01" in capsys.readouterr().out
