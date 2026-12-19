@@ -23,6 +23,16 @@ def test_example_config_loads(monkeypatch):
     assert load_config(ROOT / "config.example.yaml", env_file=None).globalping.effective_budget() == 250
 
 
+def test_default_control_countries(tmp_path):
+    """check-host gets DE and NL by default (it has no FI node); Globalping keeps its own DE and NL."""
+    p = tmp_path / "c.yaml"
+    p.write_text("servers:\n  - {name: a, ip: 203.0.113.4, checks: [{port: 22}]}\n")
+    cfg = load_config(p, env_file=None)
+    assert cfg.control_nodes == ["de", "nl"]
+    assert cfg.globalping.control_countries == ["DE", "NL"]
+    assert load_config(ROOT / "config.example.yaml", env_file=None).control_nodes == ["de", "nl"]
+
+
 def test_unquoted_time_and_errors(tmp_path):
     p = tmp_path / "c.yaml"
     p.write_text("daily_summary_time: 10:30\nservers:\n  - {name: a, ip: 203.0.113.4, checks: [{port: 22}]}\n")

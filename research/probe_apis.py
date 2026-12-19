@@ -24,7 +24,7 @@ import httpx
 from rureach.sources.checkhost import parse_catalog, select_nodes
 
 UA = "rureach-research/0.3"
-CH_CONTROL = ["de", "nl", "fi"]
+CH_CONTROL = ["de", "nl"]
 GP_LOCATIONS = [{"country": "RU", "limit": 3}, {"magic": "DE", "limit": 1}, {"magic": "NL", "limit": 1}]
 RATE_HEADERS = ("x-ratelimit-limit", "x-ratelimit-consumed", "x-ratelimit-remaining", "x-ratelimit-reset",
                 "x-credits-consumed", "x-credits-remaining", "x-request-cost", "retry-after", "location")

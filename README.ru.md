@@ -15,7 +15,7 @@
 
 | источник | узлы | ключ |
 |---|---|---|
-| [check-host.net](https://check-host.net) | все узлы check-host в РФ (в декабре 2026 их 5, в Москве и Санкт-Петербурге) и по одному контрольному на страну из `control_nodes` (по умолчанию DE, NL, FI) | не нужен |
+| [check-host.net](https://check-host.net) | все узлы check-host в РФ (в декабре 2026 их 5, в Москве и Санкт-Петербурге) и по одному контрольному на страну из `control_nodes` (по умолчанию DE, NL) | не нужен |
 | [Globalping](https://globalping.io) | около 170 пробников в РФ, в том числе домашние сети Ростелекома, МТС, ЭР-Телекома, Билайна. На проверку берутся 2 домашних и 1 дата-центровый пробник в РФ и по одному в DE и NL | токен по желанию |
 
 Собственного агента внутри РФ нет: только check-host.net и Globalping.
@@ -122,7 +122,7 @@ Globalping (443/tcp): BLOCKED_RU
 
 - API: https://check-host.net/about/api. Ключ и регистрация не нужны. Лимиты и условия использования API сайт не публикует (проверено в декабре 2026; контакты: https://check-host.net/contacts).
 - На практике лимит жёсткий и приходит как HTTP 200 с телом `{"error":"limit_exceeded"}`, а не как 429: с общего адреса после 2-3 запросов `check-tcp` подряд `limit_exceeded` приходил примерно минуту.
-- Список узлов монитор берёт у check-host (`/nodes/hosts`) при старте и раз в `checkhost.nodes_refresh_hours` часов (по умолчанию 24). Страна без узлов контрольного узла не даёт: в декабре 2026 у check-host не было узлов в FI, и контрольными были DE и NL.
+- Список узлов монитор берёт у check-host (`/nodes/hosts`) при старте и раз в `checkhost.nodes_refresh_hours` часов (по умолчанию 24). Страна без узлов контрольного узла не даёт, в лог уходит предупреждение. В декабре 2026 у check-host не было узлов в FI, поэтому по умолчанию контрольные страны DE и NL.
 - Значения по умолчанию рассчитаны на это: не меньше 3 с между любыми двумя запросами (`min_request_gap_seconds`), не больше 2 проверок одновременно (`max_concurrent`), экспоненциальная пауза на `limit_exceeded`, 429, 5xx и таймауты, каждый сервер раз в 10 минут (`interval_minutes`). Одна проверка: один запрос `check-tcp` и несколько опросов `check-result`.
 - Если check-host недоступен дольше `fallback_after_minutes`, основным источником становится Globalping (`fallback`).
 
@@ -287,7 +287,7 @@ alert_raise_minutes: 20
 alert_clear_minutes: 30
 daily_summary_time: "10:00 Europe/Moscow"
 ru_nodes: auto                # или явный список узлов check-host
-control_nodes: [de, nl, fi]   # коды стран или id узлов
+control_nodes: [de, nl]       # коды стран или id узлов
 globalping:
   confirm_on_alert: true
   baseline_interval_minutes: 60
@@ -328,6 +328,8 @@ rureach [-c config.yaml] [--env .env] --once
   test-alert                            тестовое сообщение в Telegram
   --dry-run                             уведомления печатаются в stdout вместо Telegram
 ```
+
+Переменные окружения: `RUREACH_CONFIG` задаёт значение `-c` по умолчанию (иначе `config.yaml`), `RUREACH_ENV` значение `--env` по умолчанию (иначе `.env`).
 
 Таблицы SQLite: `checks` (каждая проверка с сырыми результатами узлов), `state` (подтверждённое состояние, кандидат, начало простоя, классы портов), `gp_spend` (тесты Globalping для бюджета), `meta` (кэш узлов check-host и его доступность, отсчёты тревог).
 

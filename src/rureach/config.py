@@ -118,7 +118,8 @@ class Config:
     alert_raise_minutes: float = 20
     alert_clear_minutes: float = 30
     ru_nodes: str | list[str] = "auto"
-    control_nodes: list[str] = field(default_factory=lambda: ["de", "nl", "fi"])
+    # check-host control countries (Globalping has its own globalping.control_countries); no FI node in December 2026
+    control_nodes: list[str] = field(default_factory=lambda: ["de", "nl"])
     timezone: str = "Europe/Moscow"
     daily_summary_time: dtime = dtime(10, 0)
     history_days: int = 30

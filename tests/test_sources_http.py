@@ -1,5 +1,6 @@
 """HTTP behaviour of the sources (respx): limits, backoff, polling, repeat by measurement id."""
 import json
+import logging
 
 import httpx
 import respx
@@ -63,6 +64,13 @@ def test_select_nodes_skips_nodes_missing_from_catalog():
     # no Russian node in the catalog: none is guessed
     ru, _ = select_nodes(_catalog_without("ru", "fi"), "auto", ["de"])
     assert ru == []
+
+
+def test_default_control_spec_and_warning_for_country_without_nodes(caplog):
+    assert CheckHostSource(CheckHostConfig()).control_spec == ["de", "nl"]
+    with caplog.at_level(logging.INFO, logger="rureach.sources.checkhost"):
+        select_nodes(_catalog_without("fi"), "auto", ["de", "nl", "fi"])
+    assert [r.levelname for r in caplog.records if "в стране fi" in r.getMessage()] == ["WARNING"]
 
 
 @respx.mock

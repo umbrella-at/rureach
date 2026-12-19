@@ -17,7 +17,7 @@ The monitor runs as a long-lived systemd service on a server outside Russia. A c
 
 | source | nodes | key |
 |---|---|---|
-| [check-host.net](https://check-host.net) | every check-host node in Russia (5 in December 2026, in Moscow and Saint Petersburg) and one control node per country from `control_nodes` (default DE, NL, FI) | not needed |
+| [check-host.net](https://check-host.net) | every check-host node in Russia (5 in December 2026, in Moscow and Saint Petersburg) and one control node per country from `control_nodes` (default DE, NL) | not needed |
 | [Globalping](https://globalping.io) | about 170 probes in Russia, including home networks of Rostelecom, MTS, ER-Telecom and Beeline. A check takes 2 home-network probes and 1 datacenter probe in Russia, and 1 probe each in DE and NL | optional token |
 
 There is no own agent inside Russia: only check-host.net and Globalping.
@@ -124,7 +124,7 @@ Both services see the addresses and ports you check and keep the results: see [P
 
 - API: https://check-host.net/about/api. No key and no registration. The site publishes no rate limits and no terms of use for the API (checked in December 2026; contacts: https://check-host.net/contacts).
 - In practice the limit is strict and comes as HTTP 200 with `{"error":"limit_exceeded"}`, not as 429: from a shared address, 2-3 `check-tcp` requests in a row got `limit_exceeded` for about a minute.
-- The node list comes from check-host (`/nodes/hosts`) at start and every `checkhost.nodes_refresh_hours` (24 by default). A country without a node gives no control node: in December 2026 check-host had none in FI, and control came from DE and NL.
+- The node list comes from check-host (`/nodes/hosts`) at start and every `checkhost.nodes_refresh_hours` (24 by default). A country without a node gives no control node and a warning in the log. check-host had no node in FI in December 2026, so the default is DE and NL.
 - The defaults are set for this: at least 3 s between any two requests (`min_request_gap_seconds`), at most 2 checks at a time (`max_concurrent`), exponential backoff on `limit_exceeded`, 429, 5xx and timeouts, each server once per 10 minutes (`interval_minutes`). A check is one `check-tcp` request and a few `check-result` polls.
 - If check-host stays unavailable for longer than `fallback_after_minutes`, Globalping becomes the primary source (`fallback`).
 
@@ -289,7 +289,7 @@ alert_raise_minutes: 20
 alert_clear_minutes: 30
 daily_summary_time: "10:00 Europe/Moscow"
 ru_nodes: auto                # or an explicit list of check-host nodes
-control_nodes: [de, nl, fi]   # country codes or node ids
+control_nodes: [de, nl]       # country codes or node ids
 globalping:
   confirm_on_alert: true
   baseline_interval_minutes: 60
@@ -330,6 +330,8 @@ rureach [-c config.yaml] [--env .env] --once
   test-alert                            test message to Telegram
   --dry-run                             alerts are printed to stdout instead of Telegram
 ```
+
+Environment: `RUREACH_CONFIG` sets the default for `-c` (otherwise `config.yaml`), `RUREACH_ENV` the default for `--env` (otherwise `.env`).
 
 SQLite tables: `checks` (every check with the raw node results), `state` (confirmed state, candidate, downtime start, per-port classes), `gp_spend` (Globalping tests for the budget), `meta` (check-host node cache and availability, alert timers).
 

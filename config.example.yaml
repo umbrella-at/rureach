@@ -15,7 +15,7 @@ database: /var/lib/rureach/state.db
 # check-host.net nodes
 ru_nodes: auto                # auto: every node in country ru from /nodes/hosts (at start and once a day)
 # ru_nodes: [ru1.node.check-host.net, ru2.node.check-host.net, ru3.node.check-host.net]
-control_nodes: [de, nl, fi]   # country codes (the first node of the country is used) or node ids
+control_nodes: [de, nl]       # country codes (the first node of the country is used) or node ids
 
 checkhost:
   max_concurrent: 2           # at most 2 checks at a time

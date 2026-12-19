@@ -64,8 +64,7 @@ def select_nodes(catalog: dict[str, dict[str, Any]], ru_spec: str | list[str], c
         elif not known:
             control.append(f"{item}1.node.check-host.net")
         else:
-            # an ordinary state of check-host's list (no FI node in December 2026), not a config error
-            log.info("check-host: в стране %s сейчас нет узлов, контрольного узла из неё не будет", item)
+            log.warning("check-host: в стране %s сейчас нет узлов, контрольного узла из неё не будет", item)
     if known and not control:
         log.warning("check-host: не осталось ни одного контрольного узла, результаты будут UNKNOWN")
     return ru, control
@@ -135,7 +134,7 @@ class CheckHostSource:
     ):
         self.cfg = cfg
         self.ru_spec = ru_spec
-        self.control_spec = control_spec or ["de", "nl", "fi"]
+        self.control_spec = control_spec or ["de", "nl"]
         self.client = client or httpx.AsyncClient(
             timeout=httpx.Timeout(20.0), headers={"Accept": "application/json", "User-Agent": USER_AGENT}
         )
