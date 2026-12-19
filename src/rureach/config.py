@@ -237,11 +237,13 @@ def _parse_server(raw: dict[str, Any], idx: int) -> Server:
     return Server(name=name, ip=str(raw["ip"]), checks=checks, tags=[str(t) for t in raw.get("tags") or []])
 
 
-def load_config(path: str | Path, env_file: str | Path | None = ".env") -> Config:
+def load_config(path: str | Path, env_file: str | Path | None = ".env", env_override: bool = False) -> Config:
+    """env_override: values of env_file win over the process environment (the file was named by --env);
+    otherwise the file only fills in variables the environment does not have."""
     if env_file and Path(env_file).exists():
         from dotenv import load_dotenv
 
-        load_dotenv(env_file, override=False)
+        load_dotenv(env_file, override=env_override)
 
     with open(path, encoding="utf-8") as f:
         raw = yaml.safe_load(f) or {}

@@ -1,6 +1,7 @@
 """CLI: run | check | status | test-alert | budget, and --once.
 
-`check IP:port ...` is the quick check: no config, no .env, no database, nothing written to disk.
+`check IP:port ...` is the quick check: no config, a .env only with an explicit --env, no database, nothing
+written to disk.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from . import __version__
 from .budget import Budget
 from .classifier import Verdict, combine
 from .config import Config, ConfigError, PortCheck, Server, load_config
+from .guard import Refused, acquire_monitor_lock, check_database_owner, release_monitor_lock
 from .messages import SOURCE_TITLE, fmt_ts
 from .models import Status
 from .monitor import Monitor
@@ -142,8 +144,24 @@ def quick_config(use_globalping: bool, env_file: str | None = None) -> Config:
 
 
 # ---------------------------------------------------------------- commands
+def open_store(database: str) -> Store:
+    """The database of a command on disk; root is refused a database of another user before anything is opened."""
+    check_database_owner(database)
+    return Store(database)
+
+
 async def cmd_run(cfg: Config, args: argparse.Namespace) -> int:
-    store = Store(cfg.database)
+    """One monitor per database: the lock is taken before the database is opened and before any request."""
+    check_database_owner(cfg.database)  # first: root must not even create the lock file in a directory of another user
+    lock = acquire_monitor_lock(cfg.database)
+    try:
+        return await run_monitor(cfg, args)
+    finally:
+        release_monitor_lock(lock)
+
+
+async def run_monitor(cfg: Config, args: argparse.Namespace) -> int:
+    store = open_store(cfg.database)
     notifier = make_notifier(cfg, args.dry_run)
     ch, gp, budget = make_sources(cfg, store)
     mon = Monitor(cfg, store, notifier, ch, gp, budget)
@@ -199,7 +217,7 @@ async def cmd_check(cfg: Config, args: argparse.Namespace) -> int:
         server = Server(server.name, server.ip, [PortCheck(p) for p in args.port], server.tags)
     source = args.source or "checkhost"
     statuses: list[Status] = []
-    store = Store(cfg.database)
+    store = open_store(cfg.database)
     ch, gp, budget = make_sources(cfg, store)
     mon = Monitor(cfg, store, StdoutNotifier(), ch, gp, budget)
     try:
@@ -344,7 +362,7 @@ async def cmd_once(cfg: Config, args: argparse.Namespace) -> int:
 
 
 def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
-    store = Store(cfg.database)
+    store = open_store(cfg.database)
     tz = cfg.tz
     name_w = max([16, *(len(s.name) for s in cfg.servers)])
     ip_w = max([16, *(len(s.ip) for s in cfg.servers)])
@@ -380,7 +398,7 @@ async def cmd_test_alert(cfg: Config, args: argparse.Namespace) -> int:
 
 
 async def cmd_budget(cfg: Config, args: argparse.Namespace) -> int:
-    store = Store(cfg.database)
+    store = open_store(cfg.database)
     budget = Budget(store, cfg.globalping.effective_budget(), cfg.globalping.budget_shares)
     spent = budget.spent()
     print(f"Globalping, токен: {'есть' if cfg.globalping.token else 'нет'}")
@@ -418,8 +436,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-c", "--config", default=os.environ.get("RUREACH_CONFIG", "config.yaml"))
     p.add_argument(
         "--env", default=None,
-        help="файл с секретами; по умолчанию $RUREACH_ENV или .env. Быстрая проверка IP:порт читает его только "
-             "при явном --env, иначе берёт GLOBALPING_TOKEN из окружения",
+        help="файл с секретами. Указан флагом: его значения главнее переменных окружения. Без флага берётся "
+             "$RUREACH_ENV или .env, и окружение главнее файла; быстрая проверка IP:порт без флага файл не читает "
+             "и берёт GLOBALPING_TOKEN из окружения",
     )
     p.add_argument("--dry-run", action="store_true", help="уведомления в stdout вместо Telegram")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -430,7 +449,12 @@ def build_parser() -> argparse.ArgumentParser:
              "(без Telegram и без записи в БД)",
     )
     sub = p.add_subparsers(dest="cmd")
-    sub.add_parser("run", help="основной цикл")
+    sub.add_parser(
+        "run", help="основной цикл; один на базу (блокировка на <база>.lock)",
+        description="Основной цикл. Один монитор на базу: пока он работает, второй run с той же базой завершается "
+                    "с кодом 2 до любых запросов. root получает отказ, если каталог базы принадлежит другому "
+                    "пользователю: на сервере запускайте через обёртку rureach.",
+    )
     c = sub.add_parser(
         "check",
         help="разовая проверка без уведомлений: IP:порт без конфига или сервер из конфига",
@@ -469,9 +493,12 @@ def main(argv: list[str] | None = None) -> int:
         return run_quick_check(args)
     # --once prints a table to stdout: only warnings go to stderr unless -v is given
     setup_logging(args.verbose, quiet=args.once)
-    env_file = args.env if args.env is not None else os.environ.get("RUREACH_ENV", ".env")
+    # one rule for --env in every mode: a file named by the flag wins over the environment; the default
+    # file ($RUREACH_ENV or .env) only fills in what the environment lacks
+    explicit_env = args.env is not None
+    env_file = args.env if explicit_env else os.environ.get("RUREACH_ENV", ".env")
     try:
-        cfg = load_config(args.config, env_file)
+        cfg = load_config(args.config, env_file, env_override=explicit_env)
         if args.once:
             return asyncio.run(cmd_once(cfg, args))
         if args.cmd == "run":
@@ -486,6 +513,9 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(cmd_budget(cfg, args))
     except ConfigError as e:
         print(f"ошибка конфигурации: {e}", file=sys.stderr)
+        return 2
+    except Refused as e:
+        print(e, file=sys.stderr)
         return 2
     except (FileNotFoundError, PermissionError) as e:
         print(file_error(e), file=sys.stderr)

@@ -25,7 +25,7 @@ pipx run rureach check 203.0.113.10:443
 
 The address goes to check-host.net and Globalping, see [Privacy](https://github.com/umbrella-at/rureach#privacy).
 
-Put the IP and port of your server instead of `203.0.113.10:443`. Up to 10 targets at a time, as `IPv4:port` or `[IPv6]:port`. Host names are refused: rureach does not query DNS. The verdict is the monitor's: check-host nodes in Russia and control nodes in DE and NL, Globalping probes in Russia, DE and NL (5 tests per target). `GLOBALPING_TOKEN` is taken from the environment if it is set, otherwise Globalping is used without a token (250 tests per hour per IP address). A file with the token is read only when it is named explicitly: `rureach --env FILE check 203.0.113.10:443`; `RUREACH_ENV` and the default `.env` are not read, so a quick check through the server wrapper does not spend the monitor's token. The command reads no `config.yaml` and writes nothing to disk.
+Put the IP and port of your server instead of `203.0.113.10:443`. Up to 10 targets at a time, as `IPv4:port` or `[IPv6]:port`. Host names are refused: rureach does not query DNS. The verdict is the monitor's: check-host nodes in Russia and control nodes in DE and NL, Globalping probes in Russia, DE and NL (5 tests per target). `GLOBALPING_TOKEN` is taken from the environment if it is set, otherwise Globalping is used without a token (250 tests per hour per IP address). A file with the token is read only when it is named explicitly: `rureach --env FILE check 203.0.113.10:443`, and then its token wins over the environment; `RUREACH_ENV` and the default `.env` are not read, so a quick check through the server wrapper does not spend the monitor's token. The command reads no `config.yaml` and writes nothing to disk.
 
 IPv6: check-host does not check TCP over IPv6, so an `[IPv6]:port` target is checked by Globalping alone, where IPv6 support is experimental. If Globalping has no probes with IPv6 in Russia, the result is `UNKNOWN` and the exit code 3.
 
@@ -276,7 +276,7 @@ sudo systemctl enable --now rureach
 journalctl -u rureach -f
 ```
 
-Manual commands go through the wrapper: `sudo rureach status`, `sudo rureach check NAME`, `sudo rureach --once`. It runs rureach as user `rureach` with `RUREACH_CONFIG=/etc/rureach/config.yaml` and `RUREACH_ENV=/etc/rureach/.env` in the environment, so `-c` and `--env` on the command line still win (the file must be readable by `rureach`). The user matters: if root opened the database, SQLite could leave `-wal` and `-shm` files owned by root in `/var/lib/rureach`, and the service could no longer write to it. A quick check `sudo rureach check IP:port` does not read `/etc/rureach/.env` and spends no Globalping token of the monitor. install.sh does not overwrite a `/usr/local/bin/rureach` it did not make. Update: `cd /opt/rureach && sudo git pull && sudo ./deploy/install.sh` (restarts the service). Logs go to stderr, under systemd to journald.
+Manual commands go through the wrapper: `sudo rureach status`, `sudo rureach check NAME`, `sudo rureach --once`. It runs rureach as user `rureach` with `RUREACH_CONFIG=/etc/rureach/config.yaml` and `RUREACH_ENV=/etc/rureach/.env` in the environment, so `-c` and `--env` on the command line still win (the file must be readable by `rureach`). The user matters: if root opened the database, SQLite could leave `-wal` and `-shm` files owned by root in `/var/lib/rureach`, and the service could no longer write to it. So rureach refuses root (exit code 2) any command that opens a database in a directory, or a database file, owned by another user: run it through the wrapper or as that user. Commands that open no database (a quick check, `--once`, `--help`, `--version`) are not affected. One monitor per database: `run` holds a lock on `state.db.lock` next to the database while it runs, so a second `rureach run` with the same database, by any path (the wrapper, the venv binary, an old instruction), exits with code 2 before any request: "монитор с этой базой уже работает (служба rureach?)". The lock goes with the process, also after `kill -9`. A quick check `sudo rureach check IP:port` does not read `/etc/rureach/.env` and spends no Globalping token of the monitor. install.sh does not overwrite a `/usr/local/bin/rureach` it did not make. Update: `cd /opt/rureach && sudo git pull && sudo ./deploy/install.sh` (restarts the service). Logs go to stderr, under systemd to journald.
 
 `deploy/rureach.service`:
 
@@ -358,7 +358,7 @@ rureach [-c config.yaml] [--env .env] --once
 
   --once                                one pass over every server and port, prints the class, exits
                                         (no Telegram, no database)
-  run                                   main loop
+  run                                   main loop; one per database (a lock on <database>.lock)
   check IP:port [IP:port ...] [--source checkhost|globalping|all]
                                         quick check of up to 10 addresses (IPv4:port, [IPv6]:port) with no
                                         config or database, .env only with an explicit --env; both sources
@@ -373,7 +373,7 @@ rureach [-c config.yaml] [--env .env] --once
   --dry-run                             alerts are printed to stdout instead of Telegram
 ```
 
-Environment: `RUREACH_CONFIG` sets the default for `-c` (otherwise `config.yaml`), `RUREACH_ENV` the default for `--env` (otherwise `.env`). The quick check `check IP:port` uses neither: it takes `GLOBALPING_TOKEN` from the environment, or from the file of an explicit `--env`.
+Environment: `RUREACH_CONFIG` sets the default for `-c` (otherwise `config.yaml`), `RUREACH_ENV` the default for `--env` (otherwise `.env`). One rule for `--env` in every mode: values of a file named by the `--env` flag win over variables already in the environment; without the flag (the default from `RUREACH_ENV` or `.env`) the environment wins, and the file only fills in what it lacks. The quick check `check IP:port` uses neither variable: it takes `GLOBALPING_TOKEN` from the environment, or from the file of an explicit `--env`. The service gets its variables from the file alone: the unit passes `--env /etc/rureach/.env` and sets no `Environment=` or `EnvironmentFile=`.
 
 SQLite tables: `checks` (every check with the raw node results), `state` (confirmed state, candidate, downtime start, per-port classes), `gp_spend` (Globalping tests for the budget), `meta` (check-host node cache and availability, alert timers).
 

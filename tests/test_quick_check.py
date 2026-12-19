@@ -285,11 +285,12 @@ def test_explicit_env_file_that_is_missing_exits_2_without_requests(tmp_path, ca
 
 
 def test_config_commands_still_take_rureach_env(tmp_path, monkeypatch, no_secrets):
-    """--env defaults to None only to tell an explicit flag apart: status, check NAME and run keep RUREACH_ENV."""
+    """--env defaults to None only to tell an explicit flag apart: status, check NAME and run keep RUREACH_ENV,
+    and only a file named by the flag wins over the environment."""
     seen = []
 
-    def load_config(path, env_file):
-        seen.append((path, env_file))
+    def load_config(path, env_file, env_override):
+        seen.append((path, env_file, env_override))
         raise cli.ConfigError("stop here")
 
     monkeypatch.setattr(cli, "load_config", load_config)
@@ -301,10 +302,10 @@ def test_config_commands_still_take_rureach_env(tmp_path, monkeypatch, no_secret
     monkeypatch.delenv("RUREACH_ENV")
     assert main(["status"]) == 2
     assert seen == [
-        ("/etc/rureach/config.yaml", "/etc/rureach/.env"),
-        ("/etc/rureach/config.yaml", "/tmp/other.env"),
-        ("/tmp/x.yaml", "/etc/rureach/.env"),
-        ("/etc/rureach/config.yaml", ".env"),
+        ("/etc/rureach/config.yaml", "/etc/rureach/.env", False),
+        ("/etc/rureach/config.yaml", "/tmp/other.env", True),
+        ("/tmp/x.yaml", "/etc/rureach/.env", False),
+        ("/etc/rureach/config.yaml", ".env", False),
     ]
 
 
@@ -331,3 +332,32 @@ def test_check_by_name_uses_the_config(tmp_path, capsys, no_secrets):
     assert "[checkhost] 203.0.113.10:443 -> BLOCKED_RU" in capsys.readouterr().out
     assert main(["-c", str(path), "check", "no-such-server"]) == 2
     assert "сервера no-such-server нет в конфиге" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- table width and root
+LONG_V6 = "[2001:db8:ffff:ffff:ffff:ffff:ffff:10]:443"  # 42 characters
+
+
+@respx.mock
+def test_target_column_is_as_wide_as_the_longest_target(fast, capsys, no_secrets):
+    """A long IPv6 target widens the column for every row, as names do in --once and status."""
+    mock_apis({"198.51.100.11:443": ("real_open", "real_open"), LONG_V6: (None, "real_open")})
+    assert main(["check", "198.51.100.11:443", LONG_V6]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].index("класс") == 43
+    assert lines[1].startswith("198.51.100.11:443 ") and lines[1].index("OK") == 43
+    assert lines[2].startswith(LONG_V6 + " ") and lines[2].index("OK") == 43
+    links = [line for line in lines if line.startswith("  ")]
+    assert len(links) == 3
+    assert [line.find("check-host ") if "check-host " in line else line.find("Globalping ") for line in links] == [45, 45, 45]
+
+
+@respx.mock
+def test_quick_check_as_root_is_not_refused(fast, capsys, no_secrets, monkeypatch, tmp_path):
+    """Root and a database of another user only matter to commands that open the database."""
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.chdir(tmp_path)
+    mock_apis(CASES)
+    assert main(["check", "198.51.100.11:443"]) == 0
+    assert "OK" in capsys.readouterr().out
+    assert list(tmp_path.iterdir()) == []
