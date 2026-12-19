@@ -1,0 +1,111 @@
+{
+ "target": "198.51.100.81:81",
+ "start": {
+  "nodes": {
+   "de1.node.check-host.net": [
+    "de",
+    "Germany",
+    "Nuremberg",
+    "192.0.2.100",
+    "AS24940"
+   ],
+   "fi1.node.check-host.net": [
+    "fi",
+    "Finland",
+    "Helsinki",
+    "192.0.2.101",
+    "AS24940"
+   ],
+   "nl1.node.check-host.net": [
+    "nl",
+    "Netherlands",
+    "Amsterdam",
+    "192.0.2.102",
+    "AS14576"
+   ],
+   "ru1.node.check-host.net": [
+    "ru",
+    "Russia",
+    "Moscow",
+    "192.0.2.103",
+    "AS14576"
+   ],
+   "ru2.node.check-host.net": [
+    "ru",
+    "Russia",
+    "Moscow",
+    "192.0.2.104",
+    "AS210644"
+   ],
+   "ru3.node.check-host.net": [
+    "ru",
+    "Russia",
+    "Saint Petersburg",
+    "192.0.2.105",
+    "AS210644"
+   ]
+  },
+  "ok": 1,
+  "permanent_link": "https://report.invalid/checkhost/fx-real-closed",
+  "request_id": "fx-real-closed"
+ },
+ "snapshots": [
+  {
+   "de1.node.check-host.net": [
+    {
+     "error": "Connection refused"
+    }
+   ],
+   "fi1.node.check-host.net": [
+    {
+     "error": "Connection refused"
+    }
+   ],
+   "nl1.node.check-host.net": null,
+   "ru1.node.check-host.net": null,
+   "ru2.node.check-host.net": [
+    {
+     "error": "Connection refused"
+    }
+   ],
+   "ru3.node.check-host.net": [
+    {
+     "error": "Connection refused"
+    }
+   ]
+  },
+  {
+   "de1.node.check-host.net": [
+    {
+     "error": "Connection refused"
+    }
+   ],
+   "fi1.node.check-host.net": [
+    {
+     "error": "Connection refused"
+    }
+   ],
+   "nl1.node.check-host.net": [
+    {
+     "error": "Connection timed out"
+    }
+   ],
+   "ru1.node.check-host.net": [
+    {
+     "error": "Connection timed out"
+    }
+   ],
+   "ru2.node.check-host.net": [
+    {
+     "error": "Connection refused"
+    }
+   ],
+   "ru3.node.check-host.net": [
+    {
+     "error": "Connection refused"
+    }
+   ]
+  }
+ ],
+ "_note": "real check-host answer for a live host with a closed port, 2026-09-25; addresses, measurement ids and probe owner tags replaced"
+}

@@ -1,0 +1,57 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.15: uv installs the newest Python when the system has none of 3.11+
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+      - run: uv sync --locked --python ${{ matrix.python }}
+      - name: the interpreter is the one asked for
+        run: uv run --locked python -c "import sys; v = '%d.%d' % sys.version_info[:2]; print(v); assert v == '${{ matrix.python }}'"
+      - run: uv run --locked ruff check
+      - run: uv run --locked pytest -q
+      - name: the installed command starts
+        run: |
+          uv run --locked rureach --version
+          uv run --locked rureach --help
+      - run: bash -n deploy/install.sh
+
+  gitleaks:
+    # Secret scan of the whole history. The release binary is fetched directly and checked against
+    # the sha256 from the release's checksums file: no action, no license key, no secrets.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"  # gitleaks_8.30.1_linux_x64.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: install gitleaks
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      - name: scan every commit of every branch
+        run: |
+          git rev-list --all --count
+          "$RUNNER_TEMP/gitleaks" git --log-opts="--all" --redact --verbose --exit-code 1 .

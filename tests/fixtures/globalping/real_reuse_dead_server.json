@@ -1,0 +1,233 @@
+{
+ "request": {
+  "type": "ping",
+  "target": "203.0.113.61",
+  "locations": "fx-real-dead-server",
+  "measurementOptions": {
+   "protocol": "TCP",
+   "port": 443,
+   "packets": 3
+  }
+ },
+ "create_status": 202,
+ "create_headers": {
+  "x-request-cost": "5",
+  "x-ratelimit-reset": "1123",
+  "x-ratelimit-limit": "250",
+  "x-ratelimit-consumed": "5",
+  "x-ratelimit-remaining": "229",
+  "location": "https://measurement.invalid/globalping/fx-real-reuse-dead-server"
+ },
+ "create_body": {
+  "id": "fx-real-reuse-dead-server",
+  "probesCount": 5
+ },
+ "final": {
+  "id": "fx-real-reuse-dead-server",
+  "type": "ping",
+  "status": "finished",
+  "createdAt": "2026-09-28T07:07:31.794Z",
+  "updatedAt": "2026-09-28T07:07:45.859Z",
+  "target": "203.0.113.61",
+  "probesCount": 5,
+  "locations": [
+   {
+    "country": "RU",
+    "limit": 3
+   },
+   {
+    "magic": "DE"
+   },
+   {
+    "magic": "NL"
+   }
+  ],
+  "measurementOptions": {
+   "protocol": "TCP",
+   "port": 443
+  },
+  "results": [
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 200350,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Yandex.Cloud",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 203.0.113.61 (203.0.113.61) on port 443.\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=1\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=2\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=3\n\n--- 203.0.113.61 (203.0.113.61) ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 14001 ms",
+     "resolvedAddress": "203.0.113.61",
+     "resolvedHostname": "203.0.113.61",
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": 3,
+      "loss": 100,
+      "rcv": 0,
+      "drop": 3
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 9123,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Timeweb",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 203.0.113.61 (203.0.113.61) on port 443.\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=1\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=2\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=3\n\n--- 203.0.113.61 (203.0.113.61) ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 14001 ms",
+     "resolvedAddress": "203.0.113.61",
+     "resolvedHostname": "203.0.113.61",
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": 3,
+      "loss": 100,
+      "rcv": 0,
+      "drop": 3
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Saint Petersburg",
+     "asn": 49505,
+     "longitude": 30.31,
+     "latitude": 59.94,
+     "network": "Selectel",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "192.0.2.107",
+      "192.0.2.113"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 203.0.113.61 (203.0.113.61) on port 443.\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=1\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=2\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=3\n\n--- 203.0.113.61 (203.0.113.61) ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 14001 ms",
+     "resolvedAddress": "203.0.113.61",
+     "resolvedHostname": "203.0.113.61",
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": 3,
+      "loss": 100,
+      "rcv": 0,
+      "drop": 3
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "DE",
+     "state": null,
+     "city": "Falkenstein",
+     "asn": 24940,
+     "longitude": 12.37,
+     "latitude": 50.48,
+     "network": "Hetzner Online",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 203.0.113.61 (203.0.113.61) on port 443.\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=1\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=2\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=3\n\n--- 203.0.113.61 (203.0.113.61) ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 14001 ms",
+     "resolvedAddress": "203.0.113.61",
+     "resolvedHostname": "203.0.113.61",
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": 3,
+      "loss": 100,
+      "rcv": 0,
+      "drop": 3
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "NL",
+     "state": null,
+     "city": "Amsterdam",
+     "asn": 214677,
+     "longitude": 4.89,
+     "latitude": 52.37,
+     "network": "DELUXHOST",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "198.51.100.11",
+      "192.0.2.115",
+      "2001:db8::54",
+      "2001:db8::55"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 203.0.113.61 (203.0.113.61) on port 443.\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=1\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=2\nNo reply from 203.0.113.61 (203.0.113.61) on port 443: tcp_conn=3\n\n--- 203.0.113.61 (203.0.113.61) ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 14001 ms",
+     "resolvedAddress": "203.0.113.61",
+     "resolvedHostname": "203.0.113.61",
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": 3,
+      "loss": 100,
+      "rcv": 0,
+      "drop": 3
+     }
+    }
+   }
+  ]
+ },
+ "seconds": 15.2,
+ "_note": "real Globalping answer, repeat of real_dead_server by measurement id, 2026-09-28; addresses, measurement ids and probe owner tags replaced"
+}

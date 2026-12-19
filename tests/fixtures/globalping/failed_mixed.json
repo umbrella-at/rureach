@@ -1,0 +1,228 @@
+{
+ "_note": "SYNTHETIC: built from real real_open/real_closed answers by substituting probe results; one RU probe failed (excluded), two rcv=0",
+ "final": {
+  "id": "fx-failed-mixed",
+  "type": "ping",
+  "status": "finished",
+  "createdAt": "2026-09-25T07:25:14.026Z",
+  "updatedAt": "2026-09-25T07:25:16.253Z",
+  "target": "203.0.113.10",
+  "probesCount": 5,
+  "locations": [
+   {
+    "country": "RU",
+    "limit": 3
+   },
+   {
+    "magic": "DE"
+   },
+   {
+    "magic": "NL"
+   }
+  ],
+  "measurementOptions": {
+   "protocol": "TCP",
+   "port": 443
+  },
+  "results": [
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 200350,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Yandex.Cloud",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "failed",
+     "failureSource": "internal",
+     "rawOutput": "internal probe error",
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": null,
+      "loss": null,
+      "rcv": null,
+      "drop": null
+     },
+     "timings": []
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 9123,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Timeweb",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "192.0.2.107",
+      "192.0.2.108",
+      "192.0.2.109"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 198.51.100.81 (198.51.100.81) on port 81.\nNo reply from 198.51.100.81 (198.51.100.81) on port 81: tcp_conn=1\nNo reply from 198.51.100.81 (198.51.100.81) on port 81: tcp_conn=2\nNo reply from 198.51.100.81 (198.51.100.81) on port 81: tcp_conn=3\n\n--- 198.51.100.81 (198.51.100.81) ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 1179 ms",
+     "resolvedAddress": "198.51.100.81",
+     "resolvedHostname": "198.51.100.81",
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": 3,
+      "loss": 100,
+      "rcv": 0,
+      "drop": 3
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Saint Petersburg",
+     "asn": 49505,
+     "longitude": 30.31,
+     "latitude": 59.94,
+     "network": "Selectel",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 198.51.100.81 (198.51.100.81) on port 81.\nNo reply from 198.51.100.81 (198.51.100.81) on port 81: tcp_conn=1\nNo reply from 198.51.100.81 (198.51.100.81) on port 81: tcp_conn=2\nNo reply from 198.51.100.81 (198.51.100.81) on port 81: tcp_conn=3\n\n--- 198.51.100.81 (198.51.100.81) ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 1171 ms",
+     "resolvedAddress": "198.51.100.81",
+     "resolvedHostname": "198.51.100.81",
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": 3,
+      "loss": 100,
+      "rcv": 0,
+      "drop": 3
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "DE",
+     "state": null,
+     "city": "Falkenstein",
+     "asn": 24940,
+     "longitude": 12.37,
+     "latitude": 50.48,
+     "network": "Hetzner Online",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING one.one.one.one (198.51.100.11) on port 443.\nReply from one.one.one.one (198.51.100.11) on port 443: tcp_conn=1 time=10.7 ms\nReply from one.one.one.one (198.51.100.11) on port 443: tcp_conn=2 time=6.36 ms\nReply from one.one.one.one (198.51.100.11) on port 443: tcp_conn=3 time=6.40 ms\n\n--- one.one.one.one (198.51.100.11) ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 1007 ms\nrtt min/avg/max/mdev = 6.361/7.830/10.728/2.049 ms",
+     "resolvedAddress": "198.51.100.11",
+     "resolvedHostname": "one.one.one.one",
+     "timings": [
+      {
+       "rtt": 10.7
+      },
+      {
+       "rtt": 6.36
+      },
+      {
+       "rtt": 6.4
+      }
+     ],
+     "stats": {
+      "min": 6.361,
+      "max": 10.73,
+      "avg": 7.83,
+      "total": 3,
+      "loss": 0,
+      "rcv": 3,
+      "drop": 0
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "NL",
+     "state": null,
+     "city": "Amsterdam",
+     "asn": 214677,
+     "longitude": 4.89,
+     "latitude": 52.37,
+     "network": "DELUXHOST",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private",
+      "2001:db8::53",
+      "198.51.100.11"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 198.51.100.11 (198.51.100.11) on port 443.\nReply from 198.51.100.11 (198.51.100.11) on port 443: tcp_conn=1 time=16.4 ms\nReply from 198.51.100.11 (198.51.100.11) on port 443: tcp_conn=2 time=9.32 ms\nReply from 198.51.100.11 (198.51.100.11) on port 443: tcp_conn=3 time=7.93 ms\n\n--- 198.51.100.11 (198.51.100.11) ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 1012 ms\nrtt min/avg/max/mdev = 7.926/11.224/16.424/3.721 ms",
+     "resolvedAddress": "198.51.100.11",
+     "resolvedHostname": "198.51.100.11",
+     "timings": [
+      {
+       "rtt": 16.4
+      },
+      {
+       "rtt": 9.32
+      },
+      {
+       "rtt": 7.93
+      }
+     ],
+     "stats": {
+      "min": 7.926,
+      "max": 16.42,
+      "avg": 11.22,
+      "total": 3,
+      "loss": 0,
+      "rcv": 3,
+      "drop": 0
+     }
+    }
+   }
+  ]
+ }
+}

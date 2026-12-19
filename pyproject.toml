@@ -1,0 +1,67 @@
+[project]
+name = "rureach"
+version = "0.3.0"
+description = "Monitor whether your servers (IP:port) are reachable from Russia via check-host.net and Globalping, with Telegram alerts."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "umbrella-at", email = "148526531+umbrella-at@users.noreply.github.com" }
+]
+keywords = ["monitoring", "availability", "tcp", "check-host", "globalping", "telegram"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: System :: Monitoring",
+    "Topic :: System :: Networking :: Monitoring",
+]
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.29.0,<0.30",
+    "pyyaml>=6.0.5,<7",
+    "python-dotenv>=1.2.4,<2",
+    "tzdata; sys_platform == 'win32'",
+]
+
+[project.scripts]
+rureach = "rureach.cli:main"
+
+[project.urls]
+Source = "https://github.com/umbrella-at/rureach"
+Issues = "https://github.com/umbrella-at/rureach/issues"
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "rureach"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "respx>=0.23.1",
+    "ruff>=0.17.8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+extend-exclude = ["tests/fixtures"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

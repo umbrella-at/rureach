@@ -1,0 +1,388 @@
+{
+ "request": {
+  "type": "ping",
+  "target": "198.51.100.4",
+  "locations": [
+   {
+    "country": "RU",
+    "limit": 3
+   },
+   {
+    "magic": "DE",
+    "limit": 1
+   },
+   {
+    "magic": "NL",
+    "limit": 1
+   }
+  ],
+  "measurementOptions": {
+   "protocol": "TCP",
+   "port": 443,
+   "packets": 3
+  }
+ },
+ "create_status": 202,
+ "create_headers": {
+  "x-request-cost": "5",
+  "x-ratelimit-reset": "3363",
+  "x-ratelimit-limit": "250",
+  "x-ratelimit-consumed": "5",
+  "x-ratelimit-remaining": "241",
+  "location": "https://measurement.invalid/globalping/fx-real-unrouted"
+ },
+ "create_body": {
+  "id": "fx-real-unrouted",
+  "probesCount": 5
+ },
+ "final": {
+  "id": "fx-real-unrouted",
+  "type": "ping",
+  "status": "finished",
+  "createdAt": "2026-09-25T07:26:36.320Z",
+  "updatedAt": "2026-09-25T07:26:50.376Z",
+  "target": "198.51.100.4",
+  "probesCount": 5,
+  "locations": [
+   {
+    "country": "RU",
+    "limit": 3
+   },
+   {
+    "magic": "DE"
+   },
+   {
+    "magic": "NL"
+   }
+  ],
+  "measurementOptions": {
+   "protocol": "TCP",
+   "port": 443
+  },
+  "results": [
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 200350,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Yandex.Cloud",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 198.51.100.4 (198.51.100.4) on port 443.\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=1\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=2\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=3\n\n--- 198.51.100.4 (198.51.100.4) ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 8197 ms",
+     "resolvedAddress": "198.51.100.4",
+     "resolvedHostname": "198.51.100.4",
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": 3,
+      "loss": 100,
+      "rcv": 0,
+      "drop": 3
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 9123,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Timeweb",
+     "tags": [
+      "eyeball-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 198.51.100.4 (198.51.100.4) on port 443.\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=1\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=2\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=3\n\n--- 198.51.100.4 (198.51.100.4) ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 13831 ms",
+     "resolvedAddress": "198.51.100.4",
+     "resolvedHostname": "198.51.100.4",
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": 3,
+      "loss": 100,
+      "rcv": 0,
+      "drop": 3
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Saint Petersburg",
+     "asn": 49505,
+     "longitude": 30.31,
+     "latitude": 59.94,
+     "network": "Selectel",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "192.0.2.111",
+      "192.0.2.112"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 198.51.100.4 (198.51.100.4) on port 443.\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=1\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=2\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=3\n\n--- 198.51.100.4 (198.51.100.4) ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 13527 ms",
+     "resolvedAddress": "198.51.100.4",
+     "resolvedHostname": "198.51.100.4",
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": 3,
+      "loss": 100,
+      "rcv": 0,
+      "drop": 3
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "DE",
+     "state": null,
+     "city": "Falkenstein",
+     "asn": 24940,
+     "longitude": 12.37,
+     "latitude": 50.48,
+     "network": "Hetzner Online",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 198.51.100.4 (198.51.100.4) on port 443.\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=1\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=2\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=3\n\n--- 198.51.100.4 (198.51.100.4) ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 13999 ms",
+     "resolvedAddress": "198.51.100.4",
+     "resolvedHostname": "198.51.100.4",
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": 3,
+      "loss": 100,
+      "rcv": 0,
+      "drop": 3
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "NL",
+     "state": null,
+     "city": "Amsterdam",
+     "asn": 214677,
+     "longitude": 4.9,
+     "latitude": 52.38,
+     "network": "DELUXHOST",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "198.51.100.11",
+      "192.0.2.115"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 198.51.100.4 (198.51.100.4) on port 443.\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=1\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=2\nNo reply from 198.51.100.4 (198.51.100.4) on port 443: tcp_conn=3\n\n--- 198.51.100.4 (198.51.100.4) ping statistics ---\n3 packets transmitted, 0 received, 100% packet loss, time 13988 ms",
+     "resolvedAddress": "198.51.100.4",
+     "resolvedHostname": "198.51.100.4",
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": 3,
+      "loss": 100,
+      "rcv": 0,
+      "drop": 3
+     }
+    }
+   }
+  ]
+ },
+ "poll_count": 13,
+ "first_snapshot": {
+  "id": "fx-real-unrouted",
+  "type": "ping",
+  "status": "in-progress",
+  "createdAt": "2026-09-25T07:26:36.320Z",
+  "updatedAt": "2026-09-25T07:26:36.320Z",
+  "target": "198.51.100.4",
+  "probesCount": 5,
+  "locations": [
+   {
+    "country": "RU",
+    "limit": 3
+   },
+   {
+    "magic": "DE"
+   },
+   {
+    "magic": "NL"
+   }
+  ],
+  "measurementOptions": {
+   "protocol": "TCP",
+   "port": 443
+  },
+  "results": [
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 200350,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Yandex.Cloud",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "in-progress",
+     "rawOutput": ""
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 9123,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Timeweb",
+     "tags": [
+      "eyeball-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "in-progress",
+     "rawOutput": ""
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Saint Petersburg",
+     "asn": 49505,
+     "longitude": 30.31,
+     "latitude": 59.94,
+     "network": "Selectel",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "192.0.2.111",
+      "192.0.2.112"
+     ]
+    },
+    "result": {
+     "status": "in-progress",
+     "rawOutput": ""
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "DE",
+     "state": null,
+     "city": "Falkenstein",
+     "asn": 24940,
+     "longitude": 12.37,
+     "latitude": 50.48,
+     "network": "Hetzner Online",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "in-progress",
+     "rawOutput": ""
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "NL",
+     "state": null,
+     "city": "Amsterdam",
+     "asn": 214677,
+     "longitude": 4.9,
+     "latitude": 52.38,
+     "network": "DELUXHOST",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "198.51.100.11",
+      "192.0.2.115"
+     ]
+    },
+    "result": {
+     "status": "in-progress",
+     "rawOutput": ""
+    }
+   }
+  ]
+ },
+ "_note": "real Globalping answer for an address that does not answer, 2026-09-25; addresses, measurement ids and probe owner tags replaced"
+}

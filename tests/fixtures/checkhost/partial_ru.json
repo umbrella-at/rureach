@@ -1,0 +1,92 @@
+{
+ "_note": "SYNTHETIC: built from the real check-host answer (real_open.json) by replacing node values; one RU node fails",
+ "target": "203.0.113.10:443",
+ "start": {
+  "nodes": {
+   "de1.node.check-host.net": [
+    "de",
+    "Germany",
+    "Nuremberg",
+    "192.0.2.100",
+    "AS24940"
+   ],
+   "fi1.node.check-host.net": [
+    "fi",
+    "Finland",
+    "Helsinki",
+    "192.0.2.101",
+    "AS24940"
+   ],
+   "nl1.node.check-host.net": [
+    "nl",
+    "Netherlands",
+    "Amsterdam",
+    "192.0.2.102",
+    "AS14576"
+   ],
+   "ru1.node.check-host.net": [
+    "ru",
+    "Russia",
+    "Moscow",
+    "192.0.2.103",
+    "AS14576"
+   ],
+   "ru2.node.check-host.net": [
+    "ru",
+    "Russia",
+    "Moscow",
+    "192.0.2.104",
+    "AS210644"
+   ],
+   "ru3.node.check-host.net": [
+    "ru",
+    "Russia",
+    "Saint Petersburg",
+    "192.0.2.105",
+    "AS210644"
+   ]
+  },
+  "ok": 1,
+  "permanent_link": "https://report.invalid/checkhost/fx-partial-ru",
+  "request_id": "fx-partial-ru"
+ },
+ "snapshots": [
+  {
+   "ru1.node.check-host.net": [
+    {
+     "address": "203.0.113.10",
+     "time": 0.041
+    }
+   ],
+   "ru2.node.check-host.net": [
+    {
+     "error": "Connection timed out"
+    }
+   ],
+   "ru3.node.check-host.net": [
+    {
+     "address": "203.0.113.10",
+     "time": 0.047
+    }
+   ],
+   "de1.node.check-host.net": [
+    {
+     "address": "203.0.113.10",
+     "time": 0.021
+    }
+   ],
+   "fi1.node.check-host.net": [
+    {
+     "address": "203.0.113.10",
+     "time": 0.004
+    }
+   ],
+   "nl1.node.check-host.net": [
+    {
+     "address": "203.0.113.10",
+     "time": 0.003
+    }
+   ]
+  }
+ ]
+}

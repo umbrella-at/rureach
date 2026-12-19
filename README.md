@@ -1,0 +1,372 @@
+# rureach
+
+[![Tests](https://img.shields.io/github/actions/workflow/status/umbrella-at/rureach/tests.yml?branch=main&label=tests)](https://github.com/umbrella-at/rureach/actions/workflows/tests.yml)
+[![License](https://img.shields.io/github/license/umbrella-at/rureach)](LICENSE)
+
+English · [Русский](README.ru.md)
+
+Checks whether servers are reachable from Russia and sends alerts to Telegram. It tells three cases apart:
+
+- **blocking by TSPU**: no connection from Russia, connections from other countries work;
+- **blocking in some networks**: some Russian networks connect, others do not;
+- **outage**: no connection from anywhere.
+
+TSPU is the traffic filtering equipment installed in the networks of Russian operators.
+
+The monitor runs as a long-lived systemd service on a server outside Russia. A check is a TCP connection to `ip:port` from nodes in Russia and from control nodes in other countries. The nodes belong to two public services:
+
+| source | nodes | key |
+|---|---|---|
+| [check-host.net](https://check-host.net) | every check-host node in Russia (5 in December 2026, in Moscow and Saint Petersburg) and one control node per country from `control_nodes` (default DE, NL, FI) | not needed |
+| [Globalping](https://globalping.io) | about 170 probes in Russia, including home networks of Rostelecom, MTS, ER-Telecom and Beeline. A check takes 2 home-network probes and 1 datacenter probe in Russia, and 1 probe each in DE and NL | optional token |
+
+There is no own agent inside Russia: only check-host.net and Globalping.
+
+Stack: Python 3.11+, httpx (async), SQLite, YAML config, secrets in `.env`. Telegram is used only through the Bot API `sendMessage`. Telegram messages and the CLI output are in Russian.
+
+- [State classes](#state-classes)
+- [Sources and their limits](#sources-and-their-limits)
+- [Privacy](#privacy)
+- [Try it: one pass without Telegram](#try-it-one-pass-without-telegram)
+- [Server: systemd service](#server-systemd-service)
+- [Telegram bot and chat id](#telegram-bot-and-chat-id)
+- [Configuration](#configuration)
+- [CLI](#cli)
+- [What the monitor does not do](#what-the-monitor-does-not-do)
+- [Development](#development)
+
+## State classes
+
+Each source first classifies each server+port pair:
+
+| class | condition (one source) |
+|---|---|
+| `OK` | every node in Russia connected |
+| `BLOCKED_RU` | every node in Russia failed, at least one control node connected. Timeout and refused from Russia count the same: TSPU can both drop the SYN and answer with a RST |
+| `PARTIAL_RU` | some nodes in Russia failed, control nodes connected |
+| `DOWN` | every control node failed |
+| `UNKNOWN` | not enough data: the source is unavailable, fewer nodes in Russia with a result than `min_ru_nodes` / `min_ru_probes`, no control node with a result |
+
+How node results are read:
+
+- check-host: a node that sent no result within 30 s counts as a failure for Russia and as missing data for a control node, otherwise a stuck check-host would look like `DOWN`. If **every** node in Russia stayed silent and none reported a real connection error, the result is `UNKNOWN`.
+- Globalping: `finished` with 0 replies is a failure (a RST and a dropped SYN look the same there). `offline`, `failed` and `in-progress` at the 30 s deadline are excluded. For an IP target `failed` only appeared when the probe itself failed before any connection, so it does not count against the server.
+- The error type does not separate TSPU from a closed port: the provider of a node may drop RST packets itself. Only the comparison of nodes in Russia with control nodes gives the class.
+
+### Combining the two sources
+
+`classifier.combine` combines the classes of any number of sources:
+
+1. `UNKNOWN` sources do not take part. No known source: `UNKNOWN`.
+2. Every known source says `DOWN`: **`DOWN`**.
+3. A source that says `DOWN` while another source's control nodes connect is dropped: its control nodes contradict the others.
+4. Among the rest:
+
+| check-host \ Globalping | OK | BLOCKED_RU | PARTIAL_RU | UNKNOWN | DOWN |
+|---|---|---|---|---|---|
+| **OK** | OK | SPLIT_RU | PARTIAL_RU | OK | OK |
+| **BLOCKED_RU** | SPLIT_RU | BLOCKED_RU (2 sources) | SPLIT_RU | BLOCKED_RU (1 source) | BLOCKED_RU (1 source) |
+| **PARTIAL_RU** | OK | SPLIT_RU | PARTIAL_RU | PARTIAL_RU | PARTIAL_RU |
+| **UNKNOWN** | OK | BLOCKED_RU (1 source) | PARTIAL_RU | UNKNOWN | DOWN |
+| **DOWN** | OK | BLOCKED_RU (1 source) | PARTIAL_RU | DOWN | DOWN |
+
+`SPLIT_RU` means "blocking in some networks": one source sees a full block, while some nodes of the other one in Russia connect. `PARTIAL_RU` from check-host with `OK` from Globalping gives `OK`: one failing check-host node is not a problem when Globalping probes connect.
+
+**Server state** is the worst of its ports: `DOWN > BLOCKED_RU > SPLIT_RU > PARTIAL_RU > OK`. If a port has no data, the server cannot be `OK`: the result is `UNKNOWN` unless another port is already `DOWN` or `BLOCKED_RU`.
+
+### Confirmation and alerts
+
+- The state changes only after the new value came `confirm_count` times in a row (2 by default). `UNKNOWN` neither confirms a candidate nor resets it.
+- The first non-OK result does not wait for the next interval: a re-check follows in 60 s, at most `max_quick_retries` times.
+- One alert comes after `alert_raise_minutes` minutes in a row not `OK` (20 by default), and the all-clear with the downtime after `alert_clear_minutes` minutes in a row `OK` (30 by default). Changes between `PARTIAL_RU`, `SPLIT_RU` and `BLOCKED_RU` during an active alert send nothing. The timers live in the database and survive a restart.
+- If Telegram did not accept a message, the alert is not marked as sent and the next check sends it again.
+- If check-host is unavailable for more than 30 minutes, one message is sent, and one more when it is back.
+- A daily summary at `daily_summary_time` also shows that the monitor is alive. It counts the check-host checks with a problem per server over the day.
+
+Example alert (messages are sent with `parse_mode=HTML`, shown here without markup):
+
+```
+🔴 Блокировка из РФ: fra-1
+подтверждено 2 источниками
+203.0.113.10 · web, de
+с 25.09 17:42
+
+Порты:
+🔴 443/tcp: BLOCKED_RU (check-host: BLOCKED_RU, Globalping: BLOCKED_RU)
+🟢 22/tcp: OK (check-host: OK)
+
+check-host (443/tcp): BLOCKED_RU
+  ✗ ru1 · Moscow · AS14576: Connection timed out
+  ✗ ru2 · Moscow · AS208626: Connection refused
+  ✗ ru3 · Saint Petersburg · AS207713: Connection refused
+  ✗ ru4 · Saint Petersburg · AS203273: Connection timed out
+  ✗ ru5 · Moscow · AS203273: Connection timed out
+  ✓ [DE] de1 · Nuremberg · AS24940: 21 мс
+  ✓ [NL] nl1 · Amsterdam · AS14576: 3 мс
+  🔗 отчёт: https://check-host.net/check-report/...
+
+Globalping (443/tcp): BLOCKED_RU
+  ✗ Moscow · Yandex.Cloud · AS200350: нет ответа (0/3)
+  ✗ Moscow · Timeweb · AS9123: нет ответа (0/3)
+  ✗ Saint Petersburg · Selectel · AS49505: нет ответа (0/3)
+  ✓ [DE] Falkenstein · Hetzner Online · AS24940: 7.8 мс
+  ✓ [NL] Amsterdam · DELUXHOST · AS214677: 11.2 мс
+  🔗 замер: https://globalping.io/?measurement=...
+```
+
+The other messages start with `🟠 Блокировка у части сетей РФ` (with lists of networks that connect and that do not), `🟡 Частичная недоступность из РФ`, `⚫ Сервер недоступен` and `🟢 Восстановлен` (with the downtime). Times are shown in the time zone of `daily_summary_time` (Europe/Moscow by default).
+
+## Sources and their limits
+
+Both services see the addresses and ports you check and keep the results: see [Privacy](#privacy).
+
+### check-host.net
+
+- API: https://check-host.net/about/api. No key and no registration. The site publishes no rate limits and no terms of use for the API (checked in December 2026; contacts: https://check-host.net/contacts).
+- In practice the limit is strict and comes as HTTP 200 with `{"error":"limit_exceeded"}`, not as 429: from a shared address, 2-3 `check-tcp` requests in a row got `limit_exceeded` for about a minute.
+- The node list comes from check-host (`/nodes/hosts`) at start and every `checkhost.nodes_refresh_hours` (24 by default). A country without a node gives no control node: in December 2026 check-host had none in FI, and control came from DE and NL.
+- The defaults are set for this: at least 3 s between any two requests (`min_request_gap_seconds`), at most 2 checks at a time (`max_concurrent`), exponential backoff on `limit_exceeded`, 429, 5xx and timeouts, each server once per 10 minutes (`interval_minutes`). A check is one `check-tcp` request and a few `check-result` polls.
+- If check-host stays unavailable for longer than `fallback_after_minutes`, Globalping becomes the primary source (`fallback`).
+
+### Globalping
+
+- API: https://globalping.io/docs/api.globalping.io, limits in the API spec (https://api.globalping.io/v1/spec.yaml) and in https://github.com/jsdelivr/globalping#limits. Terms of Use: https://globalping.io/terms/terms-of-use (effective 6 November 2026). The terms name monitoring your own infrastructure as the permitted use, and forbid getting around the limits with more accounts or addresses.
+- Without a token: 250 tests per hour per IP address. With a free token: 500 tests per hour. One probe in a measurement is one test, so one check here costs 5 tests (3 in Russia, DE, NL). A measurement's results may be polled at most twice per second; the monitor polls once per second.
+- The token is optional: create it at https://dash.globalping.io/tokens and put it into `.env` as `GLOBALPING_TOKEN`. It is sent as `Authorization: Bearer`.
+- **Measurement data is public.** Under the Terms of Use, anyone with a measurement id can see its target and results; the API spec says measurements are typically kept for up to six months.
+
+#### Budget
+
+The monitor keeps its own sliding hourly counter of Globalping tests in SQLite. `budget_per_hour: auto` is half of the free limit: 125 tests per hour without a token, 250 with one. Each priority may spend up to its share:
+
+```
+baseline  up to 50%   <- stops first
+fallback  up to 85%
+confirm   up to 100%  <- kept to the end
+```
+
+On 429 the source waits for `Retry-After` / `X-RateLimit-Reset` and returns `UNKNOWN`, which raises no alert. `rureach budget` shows the spending and the current API limit (`GET /v1/limits`).
+
+#### When Globalping runs
+
+| mode | when | ports | priority |
+|---|---|---|---|
+| `confirm_on_alert` | check-host gave a result different from the confirmed state, or the server has an unconfirmed candidate | ports where check-host is not OK, and ports that were not OK (recovery check) | `confirm` |
+| `baseline` | in the background, every `baseline_interval_minutes`, spread over the interval | the `primary` port only | `baseline` |
+| `fallback` | check-host unavailable for longer than `fallback_after_minutes` | all, with the interval stretched to fit the budget | `fallback` |
+
+So while a block is confirmed and check-host keeps showing it, Globalping is not used. `SPLIT_RU` is the exception: check-host cannot see it, so recovery from it is not counted without Globalping.
+
+A repeat within `reuse_window_minutes` uses the same probes: the previous measurement id goes into `locations`. If the API answers 422 (the measurement expired), new probes are taken. Without the `eyeball-network` tag Globalping kept returning the same three datacenters in Russia, so the probes in Russia are asked for as 2 home-network ones (`ru_eyeball_probes`) and 1 datacenter one; if there are none (422 `no_probes_found`), any 3 in Russia.
+
+#### Broken probes
+
+In November 2026 one datacenter probe in Moscow stopped reaching most servers abroad while other probes in Russia reached them; the monitor kept it in every repeat and raised a false `PARTIAL_RU`. With `globalping.canaries` set, a probe in Russia that cannot connect to the server is re-run with the same probes on the control targets:
+
+1. Control targets abroad (`canaries`), in turn. The probe reaches them: the failure is about the server and stays. It does not reach one: see the network type.
+2. A datacenter probe (tag `datacenter-network`) is broken and excluded, like an `offline` one.
+3. A home or mobile network probe is tried on Russian targets (`ru_canaries`, large Russian sites). It reaches none: no connectivity at all, excluded. It reaches one: the network allows only a list of Russian sites, the failure stays and the message says so.
+
+A target counts only if at least one probe in Russia reached it, so a blocked or failed target proves nothing and is skipped. A home-network probe is never excluded without `ru_canaries`. A probe without a result on the control target is not excluded. Each control target costs up to 5 tests, only when Globalping has a failure from Russia. Empty `canaries`: screening is off.
+
+## Privacy
+
+- The address and port of every server in the config go to check-host.net and Globalping: the check runs on their nodes.
+- Both services keep the results, and anyone who has the id or the link can open them. A check-host report (`https://check-host.net/check-report/<id>`) and a Globalping measurement (`https://globalping.io/?measurement=<id>`, or `https://api.globalping.io/v1/measurements/<id>`) show the target address and port and the result of every node. Under the Globalping terms measurement data is public, and measurements are typically kept for up to six months. check-host.net does not publish how long it keeps reports.
+- Telegram alerts end with these links (`🔗 отчёт` for check-host, `🔗 замер` for Globalping), and the alert text itself contains the server address. Anyone who reads the chat or gets a forwarded alert can open the measurements. `rureach check` prints the links too, and the `checks` table of the database keeps the links and the Globalping measurement ids.
+- Nothing else leaves the server: Telegram gets the alert text, and the optional `HEARTBEAT_URL` gets a plain GET request with no data.
+- Do not put a server into the config if its address must stay unknown to these services or to the readers of the chat.
+
+## Try it: one pass without Telegram
+
+`rureach --once` checks every server+port pair from the config once, prints the class of each and exits. It needs no Telegram bot, no `.env` and writes no database. Each pair costs 5 Globalping tests (more if `canaries` are set) and takes about 10-30 seconds.
+
+You need git and [uv](https://docs.astral.sh/uv/); uv installs a suitable Python by itself. On Debian or Ubuntu:
+
+```sh
+sudo apt install -y git curl
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source $HOME/.local/bin/env
+```
+
+Then:
+
+```sh
+git clone https://github.com/umbrella-at/rureach.git
+cd rureach
+uv sync --locked --no-dev
+cp config.example.yaml config.yaml
+```
+
+Replace the example servers at the end of `config.yaml` with your own (name, IPv4 address, ports), then:
+
+```sh
+.venv/bin/rureach --once
+```
+
+Output:
+
+```
+сервер           адрес                  класс       источники
+fra-1            203.0.113.10:443       BLOCKED_RU  check-host BLOCKED_RU (РФ 0/5, контрольные 2/2); Globalping BLOCKED_RU (РФ 0/3, контрольные 2/2)
+ams-2            198.51.100.20:443      OK          check-host OK (РФ 5/5 успешно); Globalping OK (РФ 3/3 успешно)
+
+проверено пар сервер+порт: 2, тестов Globalping списано: 10
+```
+
+The exit code is 0 when the pass finished, whatever the classes, and 2 on a config error. Warnings (for example check-host `limit_exceeded`) go to stderr; `-v` shows the full log.
+
+## Server: systemd service
+
+Debian 12+ or Ubuntu 22.04+. uv goes to `/usr/local/bin`, so that root finds it:
+
+```sh
+sudo apt install -y git curl
+curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_UNMANAGED_INSTALL=/usr/local/bin sh
+sudo git clone https://github.com/umbrella-at/rureach.git /opt/rureach
+cd /opt/rureach
+sudo ./deploy/install.sh
+```
+
+`deploy/install.sh` creates the system user `rureach`, the venv in `/opt/rureach/.venv` (`uv sync --locked`; if uv has to download Python, it stays in `/opt/rureach/.python`), `/etc/rureach/config.yaml` and `.env` from the examples (only if they do not exist yet, mode `640 root:rureach`), the database directory `/var/lib/rureach` and the systemd unit. It does not start the service. Then:
+
+```sh
+sudo nano /etc/rureach/config.yaml
+sudo nano /etc/rureach/.env
+sudo runuser -u rureach -- /opt/rureach/.venv/bin/rureach -c /etc/rureach/config.yaml --env /etc/rureach/.env --once
+sudo runuser -u rureach -- /opt/rureach/.venv/bin/rureach -c /etc/rureach/config.yaml --env /etc/rureach/.env test-alert
+sudo systemctl enable --now rureach
+journalctl -u rureach -f
+```
+
+Run manual commands as `rureach` (through `runuser`): otherwise root creates a database file the service cannot write to. Update: `cd /opt/rureach && sudo git pull && sudo ./deploy/install.sh` (restarts the service). Logs go to stderr, under systemd to journald.
+
+`deploy/rureach.service`:
+
+```ini
+[Unit]
+Description=rureach: server availability from Russia
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rureach
+Group=rureach
+WorkingDirectory=/opt/rureach
+ExecStart=/opt/rureach/.venv/bin/rureach -c /etc/rureach/config.yaml --env /etc/rureach/.env run
+Restart=always
+RestartSec=10
+StateDirectory=rureach
+SyslogIdentifier=rureach
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/rureach
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Keep the monitor off the servers it checks: if it runs on one of them, nobody reports that server's own `DOWN`. For the case when the monitor itself stops, set `HEARTBEAT_URL` in `.env` (for example [healthchecks.io](https://healthchecks.io)): the service requests it every `heartbeat_interval_minutes` while checks keep completing, and the heartbeat service alerts when the requests stop.
+
+## Telegram bot and chat id
+
+1. In Telegram open [@BotFather](https://t.me/BotFather), send `/newbot` and follow the prompts. The reply contains the token: put it into `.env` as `TELEGRAM_BOT_TOKEN`.
+2. Add the bot to the group that should get the alerts and send `/start@<bot username>` there (by default a bot in a group sees only commands). For a private chat, open the bot and press Start.
+3. Open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser. `chat.id` in the answer is `TELEGRAM_CHAT_ID`: negative for groups, starting with `-100` for supergroups.
+4. Check with `rureach test-alert` (see above).
+
+## Configuration
+
+The full example with comments is [`config.example.yaml`](config.example.yaml). Secrets are only in `.env` ([`.env.example`](.env.example)): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, and the optional `GLOBALPING_TOKEN` and `HEARTBEAT_URL`. The main keys:
+
+```yaml
+interval_minutes: 10
+confirm_count: 2
+alert_raise_minutes: 20
+alert_clear_minutes: 30
+daily_summary_time: "10:00 Europe/Moscow"
+ru_nodes: auto                # or an explicit list of check-host nodes
+control_nodes: [de, nl, fi]   # country codes or node ids
+globalping:
+  confirm_on_alert: true
+  baseline_interval_minutes: 60
+  fallback: true
+  budget_per_hour: auto
+  control_countries: [DE, NL]
+  canaries: []                # control targets abroad "ip:port" for broken probe screening, empty = off
+  ru_canaries: []             # Russian targets "ip:port" that stay open in whitelist-only networks
+servers:
+  - name: fra-1
+    ip: 203.0.113.10
+    tags: [web, de]
+    checks:
+      - {proto: tcp, port: 443, primary: true}
+      - {proto: tcp, port: 22}
+  - name: ams-2                # short form, tcp only
+    ip: 198.51.100.20
+    ports: [443, 80]
+    primary: 443               # without primary the first port is the primary one
+```
+
+Unknown keys, repeated ports and repeated server names are config errors. History is kept for `history_days` (30) days.
+
+## CLI
+
+```
+rureach [-c config.yaml] [--env .env] [--dry-run] [-v] <command>
+rureach [-c config.yaml] [--env .env] --once
+
+  --once                                one pass over every server and port, prints the class, exits
+                                        (no Telegram, no database)
+  run                                   main loop
+  check <name|ip> [--port N ...] [--source checkhost|globalping|all]
+                                        one check with a table of nodes, no alerts, no state written
+                                        (Globalping tests are counted in the budget as manual)
+  status                                state of every server from the database + last Globalping result
+  budget [--local]                      Globalping tests over the last hour, what is stopped; + /v1/limits
+  test-alert                            test message to Telegram
+  --dry-run                             alerts are printed to stdout instead of Telegram
+```
+
+SQLite tables: `checks` (every check with the raw node results), `state` (confirmed state, candidate, downtime start, per-port classes), `gp_spend` (Globalping tests for the budget), `meta` (check-host node cache and availability, alert timers).
+
+## What the monitor does not do
+
+- It checks only that a TCP connection can be established. It does not see what happens after the handshake: filtering of the traffic inside an established connection is not detected. No UDP, ICMP or HTTP checks.
+- No own probes or agents inside Russia: the result depends on the nodes of check-host.net and Globalping, on their availability and limits.
+- It changes nothing on the checked servers and does not log in to them.
+- It sends data only to check-host.net, api.globalping.io, api.telegram.org and the optional `HEARTBEAT_URL`.
+- Only IPv4 targets have been tested.
+- No web interface and no multi-user mode: one config, one Telegram chat.
+
+## Development
+
+```sh
+uv sync --locked
+uv run pytest
+uv run ruff check
+```
+
+The tests need no network: HTTP goes through [respx](https://lundberg.github.io/respx/) or fake sources, and any TCP connection from a test fails. The answers of check-host and Globalping in `tests/fixtures` were recorded from the live APIs in September-November 2026 (`real_*`) with addresses, measurement ids and probe owner tags replaced, and links to reports and measurements moved to the reserved `.invalid` domain; the others are built from them and marked with `_note`. `research/probe_apis.py` records new raw answers.
+
+```
+src/rureach/
+  cli.py            commands, --once
+  config.py         config.yaml + .env
+  models.py         Status, NodeResult, SourceResult
+  classifier.py     classes per source, combine(), worst of the ports
+  statemachine.py   confirmation, alert timers, downtime
+  monitor.py        schedule, confirm/baseline/fallback, alerts, summary
+  budget.py         Globalping budget by priority
+  storage.py        SQLite
+  messages.py       Telegram texts
+  notify.py         sendMessage / stdout
+  sources/          check-host.net, Globalping
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).

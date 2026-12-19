@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+.pytest_cache/
+.env
+config.yaml
+*.db
+*.db-wal
+*.db-shm
+build/
+dist/
+research/raw/
+.ruff_cache/
+.python/

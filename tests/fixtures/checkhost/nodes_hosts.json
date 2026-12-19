@@ -1,0 +1,77 @@
+{
+ "_note": "part of the real /nodes/hosts answer; addresses, measurement ids and probe owner tags replaced",
+ "nodes": {
+  "de1.node.check-host.net": {
+   "asn": "AS24940",
+   "ip": "192.0.2.100",
+   "location": [
+    "de",
+    "Germany",
+    "Nuremberg"
+   ]
+  },
+  "de2.node.check-host.net": {
+   "asn": "AS212000",
+   "ip": "192.0.2.106",
+   "location": [
+    "de",
+    "Germany",
+    "Langen"
+   ]
+  },
+  "fi1.node.check-host.net": {
+   "asn": "AS24940",
+   "ip": "192.0.2.101",
+   "location": [
+    "fi",
+    "Finland",
+    "Helsinki"
+   ]
+  },
+  "nl1.node.check-host.net": {
+   "asn": "AS14576",
+   "ip": "192.0.2.102",
+   "location": [
+    "nl",
+    "Netherlands",
+    "Amsterdam"
+   ]
+  },
+  "ru1.node.check-host.net": {
+   "asn": "AS14576",
+   "ip": "192.0.2.103",
+   "location": [
+    "ru",
+    "Russia",
+    "Moscow"
+   ]
+  },
+  "ru2.node.check-host.net": {
+   "asn": "AS210644",
+   "ip": "0.0.0.0",
+   "location": [
+    "ru",
+    "Russia",
+    "Moscow"
+   ]
+  },
+  "ru3.node.check-host.net": {
+   "asn": "AS210644",
+   "ip": "0.0.0.0",
+   "location": [
+    "ru",
+    "Russia",
+    "Saint Petersburg"
+   ]
+  },
+  "us1.node.check-host.net": {
+   "asn": "AS1",
+   "ip": "0.0.0.0",
+   "location": [
+    "us",
+    "USA",
+    "Los Angeles"
+   ]
+  }
+ }
+}

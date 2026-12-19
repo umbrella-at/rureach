@@ -1,0 +1,16 @@
+{
+ "_note": "real answer to POST with a reserved target address",
+ "status": 400,
+ "body": {
+  "error": {
+   "type": "validation_error",
+   "message": "Parameter validation failed.",
+   "params": {
+    "target": "\"target\" must not be a private hostname"
+   }
+  },
+  "links": {
+   "documentation": "https://globalping.io/docs/api.globalping.io#post-/v1/measurements"
+  }
+ }
+}

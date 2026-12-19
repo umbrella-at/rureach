@@ -1,0 +1,6 @@
+{
+ "_note": "real check-tcp answer when the limit is exceeded: HTTP 200",
+ "body": {
+  "error": "limit_exceeded"
+ }
+}

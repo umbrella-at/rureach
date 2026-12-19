@@ -1,0 +1,464 @@
+{
+ "request": {
+  "type": "ping",
+  "target": "nx-7f3a9c1e2b.example.com",
+  "locations": [
+   {
+    "country": "RU",
+    "limit": 3
+   },
+   {
+    "magic": "DE",
+    "limit": 1
+   },
+   {
+    "magic": "NL",
+    "limit": 1
+   }
+  ],
+  "measurementOptions": {
+   "protocol": "TCP",
+   "port": 443,
+   "packets": 3
+  }
+ },
+ "create_status": 202,
+ "create_headers": {
+  "x-request-cost": "5",
+  "x-ratelimit-reset": "3525",
+  "x-ratelimit-limit": "250",
+  "x-ratelimit-consumed": "5",
+  "x-ratelimit-remaining": "240",
+  "location": "https://measurement.invalid/globalping/fx-real-nxdomain"
+ },
+ "create_body": {
+  "id": "fx-real-nxdomain",
+  "probesCount": 5
+ },
+ "final": {
+  "id": "fx-real-nxdomain",
+  "type": "ping",
+  "status": "finished",
+  "createdAt": "2026-09-25T07:26:54.006Z",
+  "updatedAt": "2026-09-25T07:26:54.131Z",
+  "target": "nx-7f3a9c1e2b.example.com",
+  "probesCount": 5,
+  "locations": [
+   {
+    "country": "RU",
+    "limit": 3
+   },
+   {
+    "magic": "DE"
+   },
+   {
+    "magic": "NL"
+   }
+  ],
+  "measurementOptions": {
+   "protocol": "TCP",
+   "port": 443
+  },
+  "results": [
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 9123,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Timeweb",
+     "tags": [
+      "eyeball-network"
+     ],
+     "resolvers": [
+      "private",
+      "private"
+     ]
+    },
+    "result": {
+     "status": "failed",
+     "failureSource": "target",
+     "rawOutput": "queryA ENODATA nx-7f3a9c1e2b.example.com",
+     "resolvedAddress": null,
+     "resolvedHostname": null,
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": null,
+      "loss": null,
+      "rcv": null,
+      "drop": null
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 200350,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Yandex.Cloud",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "failed",
+     "failureSource": "target",
+     "rawOutput": "queryA ENODATA nx-7f3a9c1e2b.example.com",
+     "resolvedAddress": null,
+     "resolvedHostname": null,
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": null,
+      "loss": null,
+      "rcv": null,
+      "drop": null
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Saint Petersburg",
+     "asn": 49505,
+     "longitude": 30.31,
+     "latitude": 59.94,
+     "network": "Selectel",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "192.0.2.107",
+      "192.0.2.113"
+     ]
+    },
+    "result": {
+     "status": "failed",
+     "failureSource": "target",
+     "rawOutput": "queryA ENODATA nx-7f3a9c1e2b.example.com",
+     "resolvedAddress": null,
+     "resolvedHostname": null,
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": null,
+      "loss": null,
+      "rcv": null,
+      "drop": null
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "DE",
+     "state": null,
+     "city": "Falkenstein",
+     "asn": 24940,
+     "longitude": 12.37,
+     "latitude": 50.48,
+     "network": "Hetzner Online",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "failed",
+     "failureSource": "target",
+     "rawOutput": "queryA ENODATA nx-7f3a9c1e2b.example.com",
+     "resolvedAddress": null,
+     "resolvedHostname": null,
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": null,
+      "loss": null,
+      "rcv": null,
+      "drop": null
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "NL",
+     "state": null,
+     "city": "Amsterdam",
+     "asn": 214677,
+     "longitude": 4.89,
+     "latitude": 52.37,
+     "network": "DELUXHOST",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "198.51.100.11",
+      "192.0.2.110",
+      "2001:db8::54",
+      "2001:db8::55"
+     ]
+    },
+    "result": {
+     "status": "failed",
+     "failureSource": "target",
+     "rawOutput": "queryA ENODATA nx-7f3a9c1e2b.example.com",
+     "resolvedAddress": null,
+     "resolvedHostname": null,
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": null,
+      "loss": null,
+      "rcv": null,
+      "drop": null
+     }
+    }
+   }
+  ]
+ },
+ "poll_count": 1,
+ "first_snapshot": {
+  "id": "fx-real-nxdomain",
+  "type": "ping",
+  "status": "finished",
+  "createdAt": "2026-09-25T07:26:54.006Z",
+  "updatedAt": "2026-09-25T07:26:54.131Z",
+  "target": "nx-7f3a9c1e2b.example.com",
+  "probesCount": 5,
+  "locations": [
+   {
+    "country": "RU",
+    "limit": 3
+   },
+   {
+    "magic": "DE"
+   },
+   {
+    "magic": "NL"
+   }
+  ],
+  "measurementOptions": {
+   "protocol": "TCP",
+   "port": 443
+  },
+  "results": [
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 9123,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Timeweb",
+     "tags": [
+      "eyeball-network"
+     ],
+     "resolvers": [
+      "private",
+      "private"
+     ]
+    },
+    "result": {
+     "status": "failed",
+     "failureSource": "target",
+     "rawOutput": "queryA ENODATA nx-7f3a9c1e2b.example.com",
+     "resolvedAddress": null,
+     "resolvedHostname": null,
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": null,
+      "loss": null,
+      "rcv": null,
+      "drop": null
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 200350,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Yandex.Cloud",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "failed",
+     "failureSource": "target",
+     "rawOutput": "queryA ENODATA nx-7f3a9c1e2b.example.com",
+     "resolvedAddress": null,
+     "resolvedHostname": null,
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": null,
+      "loss": null,
+      "rcv": null,
+      "drop": null
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Saint Petersburg",
+     "asn": 49505,
+     "longitude": 30.31,
+     "latitude": 59.94,
+     "network": "Selectel",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "192.0.2.107",
+      "192.0.2.113"
+     ]
+    },
+    "result": {
+     "status": "failed",
+     "failureSource": "target",
+     "rawOutput": "queryA ENODATA nx-7f3a9c1e2b.example.com",
+     "resolvedAddress": null,
+     "resolvedHostname": null,
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": null,
+      "loss": null,
+      "rcv": null,
+      "drop": null
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "DE",
+     "state": null,
+     "city": "Falkenstein",
+     "asn": 24940,
+     "longitude": 12.37,
+     "latitude": 50.48,
+     "network": "Hetzner Online",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "failed",
+     "failureSource": "target",
+     "rawOutput": "queryA ENODATA nx-7f3a9c1e2b.example.com",
+     "resolvedAddress": null,
+     "resolvedHostname": null,
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": null,
+      "loss": null,
+      "rcv": null,
+      "drop": null
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "NL",
+     "state": null,
+     "city": "Amsterdam",
+     "asn": 214677,
+     "longitude": 4.89,
+     "latitude": 52.37,
+     "network": "DELUXHOST",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "198.51.100.11",
+      "192.0.2.110",
+      "2001:db8::54",
+      "2001:db8::55"
+     ]
+    },
+    "result": {
+     "status": "failed",
+     "failureSource": "target",
+     "rawOutput": "queryA ENODATA nx-7f3a9c1e2b.example.com",
+     "resolvedAddress": null,
+     "resolvedHostname": null,
+     "timings": [],
+     "stats": {
+      "min": null,
+      "max": null,
+      "avg": null,
+      "total": null,
+      "loss": null,
+      "rcv": null,
+      "drop": null
+     }
+    }
+   }
+  ]
+ },
+ "_note": "real Globalping answer for a name that does not exist, 2026-09-25; probe owner tags removed"
+}

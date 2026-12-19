@@ -1,0 +1,93 @@
+{
+ "target": "198.51.100.11:443",
+ "start": {
+  "nodes": {
+   "de1.node.check-host.net": [
+    "de",
+    "Germany",
+    "Nuremberg",
+    "192.0.2.100",
+    "AS24940"
+   ],
+   "fi1.node.check-host.net": [
+    "fi",
+    "Finland",
+    "Helsinki",
+    "192.0.2.101",
+    "AS24940"
+   ],
+   "nl1.node.check-host.net": [
+    "nl",
+    "Netherlands",
+    "Amsterdam",
+    "192.0.2.102",
+    "AS14576"
+   ],
+   "ru1.node.check-host.net": [
+    "ru",
+    "Russia",
+    "Moscow",
+    "192.0.2.103",
+    "AS14576"
+   ],
+   "ru2.node.check-host.net": [
+    "ru",
+    "Russia",
+    "Moscow",
+    "192.0.2.104",
+    "AS210644"
+   ],
+   "ru3.node.check-host.net": [
+    "ru",
+    "Russia",
+    "Saint Petersburg",
+    "192.0.2.105",
+    "AS210644"
+   ]
+  },
+  "ok": 1,
+  "permanent_link": "https://report.invalid/checkhost/fx-real-open",
+  "request_id": "fx-real-open"
+ },
+ "snapshots": [
+  {
+   "de1.node.check-host.net": [
+    {
+     "address": "198.51.100.11",
+     "time": 0.014801
+    }
+   ],
+   "fi1.node.check-host.net": [
+    {
+     "address": "198.51.100.11",
+     "time": 0.002143
+    }
+   ],
+   "nl1.node.check-host.net": [
+    {
+     "address": "198.51.100.11",
+     "time": 0.002016
+    }
+   ],
+   "ru1.node.check-host.net": [
+    {
+     "address": "198.51.100.11",
+     "time": 0.037891
+    }
+   ],
+   "ru2.node.check-host.net": [
+    {
+     "address": "198.51.100.11",
+     "time": 0.049822
+    }
+   ],
+   "ru3.node.check-host.net": [
+    {
+     "address": "198.51.100.11",
+     "time": 0.047559
+    }
+   ]
+  }
+ ],
+ "_note": "real check-host answer for an open port, 2026-09-25; addresses, measurement ids and probe owner tags replaced"
+}

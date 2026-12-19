@@ -1,0 +1,268 @@
+{
+ "final": {
+  "id": "fx-real-broken-probe-ru-canary",
+  "type": "ping",
+  "status": "finished",
+  "createdAt": "2026-11-16T08:14:31.184Z",
+  "updatedAt": "2026-11-16T08:14:32.430Z",
+  "target": "203.0.113.242",
+  "probesCount": 5,
+  "locations": [
+   {
+    "country": "RU",
+    "tags": [
+     "eyeball-network"
+    ],
+    "limit": 2
+   },
+   {
+    "country": "RU",
+    "tags": [
+     "datacenter-network"
+    ]
+   },
+   {
+    "magic": "DE"
+   },
+   {
+    "magic": "NL"
+   }
+  ],
+  "measurementOptions": {
+   "protocol": "TCP",
+   "port": 443
+  },
+  "results": [
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 16262,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Datacheap",
+     "tags": [
+      "eyeball-network"
+     ],
+     "resolvers": [
+      "192.0.2.107",
+      "192.0.2.113"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 203.0.113.242 (203.0.113.242) on port 443.\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=1 time=4.58 ms\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=2 time=4.64 ms\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=3 time=4.03 ms\n\n--- 203.0.113.242 (203.0.113.242) ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 1004 ms\nrtt min/avg/max/mdev = 4.029/4.417/4.643/0.275 ms",
+     "resolvedAddress": "203.0.113.242",
+     "resolvedHostname": "203.0.113.242",
+     "timings": [
+      {
+       "rtt": 4.58
+      },
+      {
+       "rtt": 4.64
+      },
+      {
+       "rtt": 4.03
+      }
+     ],
+     "stats": {
+      "min": 4.029,
+      "max": 4.643,
+      "avg": 4.417,
+      "total": 3,
+      "loss": 0,
+      "rcv": 3,
+      "drop": 0
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Novosibirsk",
+     "asn": 8359,
+     "longitude": 82.93,
+     "latitude": 55.02,
+     "network": "MTS",
+     "tags": [
+      "eyeball-network"
+     ],
+     "resolvers": [
+      "192.0.2.115",
+      "192.0.2.116"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 203.0.113.242 (203.0.113.242) on port 443.\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=1 time=51.9 ms\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=2 time=53.0 ms\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=3 time=54.8 ms\n\n--- 203.0.113.242 (203.0.113.242) ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 1055 ms\nrtt min/avg/max/mdev = 51.942/53.245/54.838/1.200 ms",
+     "resolvedAddress": "203.0.113.242",
+     "resolvedHostname": "203.0.113.242",
+     "timings": [
+      {
+       "rtt": 51.9
+      },
+      {
+       "rtt": 53
+      },
+      {
+       "rtt": 54.8
+      }
+     ],
+     "stats": {
+      "min": 51.94,
+      "max": 54.84,
+      "avg": 53.24,
+      "total": 3,
+      "loss": 0,
+      "rcv": 3,
+      "drop": 0
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "AS",
+     "region": "Eastern Europe",
+     "country": "RU",
+     "state": null,
+     "city": "Moscow",
+     "asn": 9123,
+     "longitude": 37.62,
+     "latitude": 55.75,
+     "network": "Timeweb",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 203.0.113.242 (203.0.113.242) on port 443.\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=1 time=11.8 ms\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=2 time=13.1 ms\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=3 time=12.4 ms\n\n--- 203.0.113.242 (203.0.113.242) ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 1012 ms\nrtt min/avg/max/mdev = 11.791/12.448/13.120/0.542 ms",
+     "resolvedAddress": "203.0.113.242",
+     "resolvedHostname": "203.0.113.242",
+     "timings": [
+      {
+       "rtt": 11.8
+      },
+      {
+       "rtt": 13.1
+      },
+      {
+       "rtt": 12.4
+      }
+     ],
+     "stats": {
+      "min": 11.79,
+      "max": 13.12,
+      "avg": 12.45,
+      "total": 3,
+      "loss": 0,
+      "rcv": 3,
+      "drop": 0
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "DE",
+     "state": null,
+     "city": "Falkenstein",
+     "asn": 24940,
+     "longitude": 12.37,
+     "latitude": 50.48,
+     "network": "Hetzner Online",
+     "tags": [
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 203.0.113.242 (203.0.113.242) on port 443.\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=1 time=39.7 ms\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=2 time=38.7 ms\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=3 time=42.4 ms\n\n--- 203.0.113.242 (203.0.113.242) ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 1044 ms\nrtt min/avg/max/mdev = 38.715/40.256/42.397/1.562 ms",
+     "resolvedAddress": "203.0.113.242",
+     "resolvedHostname": "203.0.113.242",
+     "timings": [
+      {
+       "rtt": 39.7
+      },
+      {
+       "rtt": 38.7
+      },
+      {
+       "rtt": 42.4
+      }
+     ],
+     "stats": {
+      "min": 38.72,
+      "max": 42.4,
+      "avg": 40.26,
+      "total": 3,
+      "loss": 0,
+      "rcv": 3,
+      "drop": 0
+     }
+    }
+   },
+   {
+    "probe": {
+     "continent": "EU",
+     "region": "Western Europe",
+     "country": "NL",
+     "state": null,
+     "city": "Amsterdam",
+     "asn": 31898,
+     "longitude": 4.89,
+     "latitude": 52.37,
+     "network": "Oracle",
+     "tags": [
+      "oci-eu-amsterdam-1",
+      "oci",
+      "datacenter-network"
+     ],
+     "resolvers": [
+      "private"
+     ]
+    },
+    "result": {
+     "status": "finished",
+     "rawOutput": "PING 203.0.113.242 (203.0.113.242) on port 443.\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=1 time=43.0 ms\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=2 time=43.5 ms\nReply from 203.0.113.242 (203.0.113.242) on port 443: tcp_conn=3 time=45.6 ms\n\n--- 203.0.113.242 (203.0.113.242) ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 1047 ms\nrtt min/avg/max/mdev = 43.006/44.024/45.556/1.102 ms",
+     "resolvedAddress": "203.0.113.242",
+     "resolvedHostname": "203.0.113.242",
+     "timings": [
+      {
+       "rtt": 43
+      },
+      {
+       "rtt": 43.5
+      },
+      {
+       "rtt": 45.6
+      }
+     ],
+     "stats": {
+      "min": 43.01,
+      "max": 45.56,
+      "avg": 44.02,
+      "total": 3,
+      "loss": 0,
+      "rcv": 3,
+      "drop": 0
+     }
+    }
+   }
+  ]
+ },
+ "_note": "real Globalping answer, 2026-11-16, the same probes on a Russian target 203.0.113.242:443: all 3/3, the broken probe too; addresses, measurement ids and probe owner tags replaced"
+}

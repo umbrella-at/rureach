@@ -1,0 +1,68 @@
+# rureach: example config. Secrets go to .env (see .env.example).
+# Addresses below are documentation addresses (RFC 5737): replace the servers at the end with your own.
+
+interval_minutes: 10          # every server is checked once per interval, checks are spread over it
+retry_delay_seconds: 60       # quick re-check after the first non-OK result
+max_quick_retries: 3
+confirm_count: 2              # equal results in a row needed to change the state
+alert_raise_minutes: 20       # alert: this many minutes in a row not OK
+alert_clear_minutes: 30       # all clear: this many minutes in a row OK
+daily_summary_time: "10:00 Europe/Moscow"   # daily summary (also a sign that the monitor is alive)
+history_days: 30
+heartbeat_interval_minutes: 5 # used only if HEARTBEAT_URL is set in .env
+database: /var/lib/rureach/state.db
+
+# check-host.net nodes
+ru_nodes: auto                # auto: every node in country ru from /nodes/hosts (at start and once a day)
+# ru_nodes: [ru1.node.check-host.net, ru2.node.check-host.net, ru3.node.check-host.net]
+control_nodes: [de, nl, fi]   # country codes (the first node of the country is used) or node ids
+
+checkhost:
+  max_concurrent: 2           # at most 2 checks at a time
+  min_request_gap_seconds: 3  # pause between any two requests to the API
+  poll_interval_seconds: 2
+  poll_timeout_seconds: 30
+  retries: 3                  # exponential backoff on limit_exceeded, 429, 5xx and timeouts
+  min_ru_nodes: 2
+  unavailable_alert_minutes: 30
+
+globalping:
+  enabled: true
+  confirm_on_alert: true      # check-host shows a change of state -> Globalping checks the same port at once
+  baseline_interval_minutes: 60   # background run: the primary port of each server once an hour
+  fallback: true              # check-host unavailable longer than fallback_after_minutes -> Globalping is primary
+  fallback_after_minutes: 30
+  budget_per_hour: auto       # auto: 250 tests/h with GLOBALPING_TOKEN, 125 without (half of the free limit)
+  budget_shares:              # share of the budget each priority may use
+    baseline: 0.5             # background runs stop first
+    fallback: 0.85
+    confirm: 1.0              # confirmations stop last
+  ru_probes: 3
+  ru_eyeball_probes: 2        # of them from home and mobile networks (the rest from datacenters)
+  control_countries: [DE, NL]
+  packets: 3
+  min_ru_probes: 2            # fewer than 2 RU probes left after excluding offline/failed -> UNKNOWN
+  reuse_window_minutes: 30    # a repeat within this window uses the same probes (locations = measurement id)
+  # Control targets "ip:port" known to be reachable from Russia. An RU probe that cannot connect to the
+  # server is re-run on them: if it cannot reach a control target that other RU probes reach, the probe
+  # is broken and is not counted. Empty: screening is off. README: "Broken probes".
+  canaries: []
+  # canaries: ["198.51.100.30:443", "198.51.100.40:443"]
+  # Russian targets that stay open under whitelist filtering (large Russian sites). A home or mobile probe
+  # that fails the canaries is excluded only if it fails these too; otherwise the failure stays.
+  ru_canaries: []
+  # ru_canaries: ["203.0.113.242:443"]
+
+servers:
+  - name: fra-1
+    ip: 203.0.113.10
+    tags: [web, de]
+    checks:
+      - {proto: tcp, port: 443, primary: true}   # primary: the port of the Globalping background runs
+      - {proto: tcp, port: 22}
+  # short form: tcp only, primary is a port number (without primary the first port is the primary one)
+  - name: ams-2
+    ip: 198.51.100.20
+    tags: [web]
+    ports: [443, 80]
+    primary: 443

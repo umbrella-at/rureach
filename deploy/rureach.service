@@ -1,0 +1,24 @@
+[Unit]
+Description=rureach: server availability from Russia
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rureach
+Group=rureach
+WorkingDirectory=/opt/rureach
+ExecStart=/opt/rureach/.venv/bin/rureach -c /etc/rureach/config.yaml --env /etc/rureach/.env run
+Restart=always
+RestartSec=10
+StateDirectory=rureach
+SyslogIdentifier=rureach
+# logs go to journald: journalctl -u rureach -f
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/rureach
+
+[Install]
+WantedBy=multi-user.target
