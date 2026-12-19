@@ -2,13 +2,17 @@ import json
 import socket
 from pathlib import Path
 
+import httpx
 import pytest
+import respx
 
 from rureach.models import SourceResult
 from rureach.sources.checkhost import parse_result, parse_start_nodes
 from rureach.sources.globalping import parse_measurement
 
 FIX = Path(__file__).parent / "fixtures"
+CH = "https://check-host.net"
+GP = "https://api.globalping.io"
 
 
 def load(rel: str) -> dict:
@@ -69,3 +73,43 @@ def no_network(monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", connect)
     monkeypatch.setattr(socket.socket, "connect_ex", connect_ex)
+
+
+def mock_apis(cases: dict[str, tuple[str | None, str]]):
+    """check-host and Globalping answer by target from fixtures, inside @respx.mock.
+
+    cases: "ip:port" -> (check-host fixture or None for limit_exceeded, Globalping fixture).
+    Returns the routes (check-tcp, Globalping create, Telegram); Telegram must stay unused.
+    """
+    respx.get(f"{CH}/nodes/hosts").mock(return_value=httpx.Response(200, json=load("checkhost/nodes_hosts.json")))
+    snapshots = {}
+
+    def check_tcp(request):
+        name = cases[request.url.params["host"]][0]
+        if name is None:
+            return httpx.Response(200, json={"error": "limit_exceeded"})
+        d = load(f"checkhost/{name}.json")
+        snapshots[d["start"]["request_id"]] = d["snapshots"][-1]
+        return httpx.Response(200, json=d["start"])
+
+    def check_result(request, rid):
+        return httpx.Response(200, json=snapshots[rid])
+
+    ch_tcp = respx.get(f"{CH}/check-tcp").mock(side_effect=check_tcp)
+    respx.get(url__regex=rf"{CH}/check-result/(?P<rid>[^/]+)$").mock(side_effect=check_result)
+
+    def create(request):
+        body = json.loads(request.content)
+        mid = f"m-{body['target']}-{body['measurementOptions']['port']}"
+        return httpx.Response(202, json={"id": mid, "probesCount": 5})
+
+    def measurement(request, mid):
+        _, ip, port = mid.split("-")
+        target = f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
+        final = load(f"globalping/{cases[target][1]}.json")["final"]
+        return httpx.Response(200, json={**final, "id": mid})
+
+    gp_create = respx.post(f"{GP}/v1/measurements").mock(side_effect=create)
+    respx.get(url__regex=rf"{GP}/v1/measurements/(?P<mid>[^/]+)$").mock(side_effect=measurement)
+    telegram = respx.route(host="api.telegram.org").mock(return_value=httpx.Response(200, json={"ok": True}))
+    return ch_tcp, gp_create, telegram

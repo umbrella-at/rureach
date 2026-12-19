@@ -91,6 +91,8 @@ class SourceResult:
 
     available=False means the source itself returned no data (API unavailable,
     rate limit, budget exhausted). This is UNKNOWN, not an alert.
+    unsupported=True: the source cannot check such a target at all (check-host and IPv6),
+    which says nothing about the source being down.
     """
 
     source: str
@@ -104,6 +106,7 @@ class SourceResult:
     tests_spent: int = 0
     raw: Any = None
     started_at: float = 0.0
+    unsupported: bool = False
 
     def nodes_dict(self) -> dict[str, dict[str, Any]]:
         """The shape from the Source interface: {node_id: {ok, error, rtt, country, ...}}."""

@@ -161,6 +161,8 @@ class Monitor:
     # ------------------------------------------------------- check-host health
     async def _update_ch_availability(self, results: list[SourceResult]) -> None:
         now = self.clock()
+        # a target check-host cannot check (IPv6) tells nothing about check-host being up or down
+        results = [r for r in results if not r.unsupported]
         if results and all(not r.available for r in results):
             if self.ch_down_since is None:
                 self.ch_down_since = now

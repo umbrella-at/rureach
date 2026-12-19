@@ -432,3 +432,17 @@ async def test_without_canaries_the_same_probe_gives_partial(env):
     st = await mon.baseline(SERVER)
     assert st.candidate is Status.PARTIAL_RU
     assert len(gp.calls) == 1
+
+
+async def test_target_checkhost_cannot_check_is_not_an_outage(env):
+    """An IPv6-only server: check-host never answers for it, which must not look like check-host being down."""
+    mon, ch, gp, notifier, clock, store = env
+
+    async def unsupported(ip, port, **_):
+        return SourceResult.unavailable("checkhost", ip, port, "check-host не проверяет IPv6", unsupported=True)
+
+    ch.check = unsupported
+    gp.script = ["real_open"]
+    await rounds(mon, clock, 20, step=120)  # 40 minutes, longer than unavailable_alert_minutes
+    assert mon.ch_down_since is None and store.get_meta("checkhost_down_since") is None
+    assert not any("check-host.net недоступен" in m for m in notifier.sent)

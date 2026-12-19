@@ -2,18 +2,13 @@
 
 check-host and Globalping answer from fixtures through respx; the whole CLI runs as a user starts it.
 """
-import json
 import re
 
-import httpx
 import pytest
 import respx
-from conftest import load
+from conftest import mock_apis
 
 from rureach.cli import main
-
-CH = "https://check-host.net"
-GP = "https://api.globalping.io"
 
 # "ip:port" -> (check-host fixture or None for limit_exceeded, Globalping fixture)
 CASES = {
@@ -59,41 +54,6 @@ def _config(tmp_path, gp_enabled=True):
     return path
 
 
-def _mock_apis():
-    """check-host and Globalping answer by target; Telegram is recorded and must stay unused."""
-    respx.get(f"{CH}/nodes/hosts").mock(return_value=httpx.Response(200, json=load("checkhost/nodes_hosts.json")))
-    snapshots = {}
-
-    def check_tcp(request):
-        name = CASES[request.url.params["host"]][0]
-        if name is None:
-            return httpx.Response(200, json={"error": "limit_exceeded"})
-        d = load(f"checkhost/{name}.json")
-        snapshots[d["start"]["request_id"]] = d["snapshots"][-1]
-        return httpx.Response(200, json=d["start"])
-
-    def check_result(request, rid):
-        return httpx.Response(200, json=snapshots[rid])
-
-    respx.get(f"{CH}/check-tcp").mock(side_effect=check_tcp)
-    respx.get(url__regex=rf"{CH}/check-result/(?P<rid>[^/]+)$").mock(side_effect=check_result)
-
-    def create(request):
-        body = json.loads(request.content)
-        mid = f"m-{body['target']}-{body['measurementOptions']['port']}"
-        return httpx.Response(202, json={"id": mid, "probesCount": 5})
-
-    def measurement(request, mid):
-        _, ip, port = mid.split("-")
-        final = load(f"globalping/{CASES[f'{ip}:{port}'][1]}.json")["final"]
-        return httpx.Response(200, json={**final, "id": mid})
-
-    gp_create = respx.post(f"{GP}/v1/measurements").mock(side_effect=create)
-    respx.get(url__regex=rf"{GP}/v1/measurements/(?P<mid>[^/]+)$").mock(side_effect=measurement)
-    telegram = respx.route(host="api.telegram.org").mock(return_value=httpx.Response(200, json={"ok": True}))
-    return gp_create, telegram
-
-
 def _rows(out: str) -> dict[str, tuple[str, str]]:
     """target -> (class, details) from the printed table."""
     rows = {}
@@ -106,7 +66,7 @@ def _rows(out: str) -> dict[str, tuple[str, str]]:
 
 @respx.mock
 def test_once_prints_class_per_server_and_port(tmp_path, capsys, no_secrets):
-    gp_create, telegram = _mock_apis()
+    _, gp_create, telegram = mock_apis(CASES)
     code = main(["-c", str(_config(tmp_path)), "--env", str(tmp_path / "missing.env"), "--once"])
     out = capsys.readouterr().out
     assert code == 0
@@ -123,7 +83,7 @@ def test_once_prints_class_per_server_and_port(tmp_path, capsys, no_secrets):
 
 @respx.mock
 def test_once_without_globalping(tmp_path, capsys, no_secrets):
-    gp_create, telegram = _mock_apis()
+    _, gp_create, telegram = mock_apis(CASES)
     code = main(["-c", str(_config(tmp_path, gp_enabled=False)), "--once"])
     out = capsys.readouterr().out
     assert code == 0
@@ -154,7 +114,7 @@ LONG_NAME = "fra-edge-gateway-01"  # 19 characters: longer than the old 16-chara
 
 @respx.mock
 def test_once_and_status_show_long_names_whole(tmp_path, capsys, no_secrets):
-    _mock_apis()
+    mock_apis(CASES)
     path = tmp_path / "config.yaml"
     path.write_text(
         f"database: {tmp_path / 'state.db'}\n"

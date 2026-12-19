@@ -38,7 +38,9 @@ class Verdict:
 
 def classify_source(result: SourceResult, min_ru: int = 1, min_control: int = 1) -> Verdict:
     if not result.available:
-        return Verdict(result.source, Status.UNKNOWN, f"источник недоступен: {result.error}", result=result)
+        # a target the source cannot check (unsupported) is not the source being down
+        reason = (result.error or "") if result.unsupported else f"источник недоступен: {result.error}"
+        return Verdict(result.source, Status.UNKNOWN, reason, result=result)
 
     v = Verdict(result.source, Status.UNKNOWN, "", result=result)
     for node in result.nodes.values():

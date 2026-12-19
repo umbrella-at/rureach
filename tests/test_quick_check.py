@@ -1,0 +1,245 @@
+"""rureach check IP:port: the quick check with no config, no .env and no database.
+
+check-host and Globalping answer from fixtures through respx (conftest.mock_apis); the network stays closed.
+Expected classes follow the README class tables and exit codes the README "Quick check" table: literals.
+"""
+import os
+import re
+
+import pytest
+import respx
+from conftest import mock_apis
+
+import rureach.cli as cli
+from rureach.cli import TargetError, main, parse_target, parse_targets
+
+# "ip:port" -> (check-host fixture or None for limit_exceeded, Globalping fixture)
+CASES = {
+    "198.51.100.11:443": ("real_open", "real_open"),  # OK
+    "203.0.113.10:443": ("blocked_ru_timeout", "blocked_ru"),  # BLOCKED_RU
+    "203.0.113.10:22": ("real_closed", "down"),  # DOWN
+    "203.0.113.20:443": ("partial_ru", "partial_ru"),  # PARTIAL_RU
+    "203.0.113.30:443": ("blocked_ru_mixed", "real_open"),  # SPLIT_RU
+    "203.0.113.40:443": (None, "offline_reuse"),  # UNKNOWN
+    "[2001:db8::10]:443": (None, "real_open"),  # check-host is never asked about IPv6
+}
+
+
+@pytest.fixture
+def no_secrets(monkeypatch):
+    for key in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GLOBALPING_TOKEN", "HEARTBEAT_URL", "RUREACH_CONFIG", "RUREACH_ENV"):
+        monkeypatch.delenv(key, raising=False)
+
+
+@pytest.fixture
+def fast(monkeypatch):
+    """The real quick_config with the pauses between API requests set to zero."""
+    real = cli.quick_config
+
+    def quick_config(use_globalping):
+        cfg = real(use_globalping)
+        cfg.checkhost.min_request_gap_seconds = cfg.checkhost.poll_interval_seconds = 0
+        cfg.checkhost.retries = 0
+        cfg.globalping.poll_interval_seconds = 0
+        return cfg
+
+    monkeypatch.setattr(cli, "quick_config", quick_config)
+
+
+def _rows(out: str) -> dict[str, tuple[str, str]]:
+    """target -> (class, details) from the printed table."""
+    rows = {}
+    for line in out.splitlines():
+        m = re.match(r"^(\S+:\d+)\s+(OK|UNKNOWN|PARTIAL_RU|SPLIT_RU|BLOCKED_RU|DOWN)\s+(.*)$", line)
+        if m:
+            rows[m.group(1)] = (m.group(2), m.group(3))
+    return rows
+
+
+# ---------------------------------------------------------------- targets
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("203.0.113.10:443", ("203.0.113.10", 443)),
+        (" 198.51.100.7:22 ", ("198.51.100.7", 22)),
+        ("192.0.2.1:1", ("192.0.2.1", 1)),
+        ("[2001:db8::1]:443", ("2001:db8::1", 443)),
+        ("[2001:DB8:0:0::1]:65535", ("2001:db8::1", 65535)),
+    ],
+)
+def test_parse_target(text, expected):
+    assert parse_target(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        ("203.0.113.10", "не указан порт, например 203.0.113.10:443"),
+        ("203.0.113.10:", "не указан порт"),
+        ("[2001:db8::1]", "не указан порт, например [2001:db8::1]:443"),
+        ("203.0.113.10:0", "порт должен быть числом от 1 до 65535"),
+        ("203.0.113.10:65536", "порт должен быть числом от 1 до 65535"),
+        ("203.0.113.10:https", "порт должен быть числом от 1 до 65535"),
+        ("example.com:443", "нужен IP-адрес, а не имя хоста (example.com)"),
+        ("example.com", "нужен IP-адрес, а не имя хоста (example.com)"),
+        ("203.0.113.300:443", "некорректный IPv4-адрес 203.0.113.300"),
+        ("2001:db8::1:443", "IPv6-адрес пишется в квадратных скобках"),
+        ("[203.0.113.10]:443", "в квадратных скобках должен быть IPv6-адрес"),
+        ("[2001:db8::1]443", "ожидается [IPv6]:порт"),
+        (":443", "не указан адрес"),
+    ],
+)
+def test_parse_target_errors(text, message):
+    with pytest.raises(TargetError) as e:
+        parse_target(text)
+    assert message in str(e.value)
+
+
+def test_at_most_ten_targets():
+    ten = [f"198.51.100.{i}:443" for i in range(1, 11)]
+    assert len(parse_targets(ten)) == 10
+    with pytest.raises(TargetError) as e:
+        parse_targets([*ten, "198.51.100.11:443"])
+    assert "не больше 10 целей за раз, передано 11" in str(e.value)
+
+
+def test_repeated_target_is_checked_once():
+    assert parse_targets(["198.51.100.11:443", "198.51.100.11:443", "[2001:db8::1]:443", "[2001:DB8::1]:443"]) == [
+        ("198.51.100.11", 443),
+        ("2001:db8::1", 443),
+    ]
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        (["check", "example.com:443"], "нужен IP-адрес, а не имя хоста"),
+        (["check", "203.0.113.10"], "не указан порт"),
+        (["check", *(f"198.51.100.{i}:443" for i in range(1, 12))], "не больше 10 целей"),
+        (["check", "198.51.100.11:443", "fra-1"], "не смешиваются: fra-1"),
+        (["check", "198.51.100.11:443", "--port", "22"], "--port только с именем сервера"),
+    ],
+)
+def test_argument_errors_exit_2_without_any_request(argv, message, capsys, no_secrets):
+    # no respx here: a request would hit the closed network (conftest.no_network) and fail the test
+    assert main(argv) == 2
+    assert message in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- verdicts and exit codes
+@pytest.mark.parametrize(
+    "targets, code, classes",
+    [
+        (["198.51.100.11:443"], 0, ["OK"]),
+        (["198.51.100.11:443", "203.0.113.10:443"], 1, ["OK", "BLOCKED_RU"]),
+        (["203.0.113.10:22"], 1, ["DOWN"]),
+        (["203.0.113.30:443"], 1, ["SPLIT_RU"]),
+        (["203.0.113.20:443"], 1, ["PARTIAL_RU"]),
+        (["198.51.100.11:443", "203.0.113.40:443"], 3, ["OK", "UNKNOWN"]),
+        (["203.0.113.40:443", "203.0.113.10:22"], 1, ["UNKNOWN", "DOWN"]),
+        (["[2001:db8::10]:443"], 0, ["OK"]),
+    ],
+)
+@respx.mock
+def test_exit_code_by_verdicts(targets, code, classes, capsys, fast, no_secrets):
+    mock_apis(CASES)
+    assert main(["check", *targets]) == code
+    rows = _rows(capsys.readouterr().out)
+    assert [rows[t][0] for t in targets] == classes
+
+
+@respx.mock
+def test_output_has_table_links_and_tests_spent(capsys, fast, no_secrets):
+    _, gp_create, telegram = mock_apis(CASES)
+    assert main(["check", "198.51.100.11:443", "203.0.113.10:443"]) == 1
+    out = capsys.readouterr().out
+    rows = _rows(out)
+    assert rows["203.0.113.10:443"][1].startswith("check-host BLOCKED_RU")
+    assert "Globalping BLOCKED_RU" in rows["203.0.113.10:443"][1]
+    assert re.search(r"^  198\.51\.100\.11:443\s+check-host\s+https://report\.invalid/checkhost/fx-real-open$", out, re.M)
+    assert re.search(r"^  198\.51\.100\.11:443\s+Globalping\s+https://globalping\.io/\?measurement=m-198\.51\.100\.11-443$", out, re.M)
+    assert "проверено целей: 2, тестов Globalping списано: 10" in out
+    assert gp_create.call_count == 2 and not telegram.called
+
+
+@respx.mock
+def test_ipv6_target_goes_to_globalping_only(capsys, fast, no_secrets):
+    ch_tcp, gp_create, _ = mock_apis(CASES)
+    assert main(["check", "[2001:db8::10]:443"]) == 0
+    rows = _rows(capsys.readouterr().out)
+    assert rows["[2001:db8::10]:443"][1].startswith("check-host UNKNOWN (check-host не проверяет IPv6)")
+    assert not ch_tcp.called
+    assert gp_create.calls.last.request.content.count(b'"target":"2001:db8::10"') == 1
+
+
+@respx.mock
+def test_source_checkhost_spends_no_globalping(capsys, fast, no_secrets):
+    _, gp_create, _ = mock_apis(CASES)
+    assert main(["check", "198.51.100.11:443", "--source", "checkhost"]) == 0
+    assert "Globalping не использовался" in capsys.readouterr().out
+    assert not gp_create.called
+
+
+# ---------------------------------------------------------------- no config, no .env, no database
+@respx.mock
+def test_quick_check_reads_no_config_and_writes_no_database(tmp_path, monkeypatch, capsys, fast, no_secrets):
+    mock_apis(CASES)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.yaml").write_text("servers: [not a valid config\n")
+    (tmp_path / ".env").write_text("GLOBALPING_TOKEN=from-dotenv-must-not-be-read\n")
+    monkeypatch.setenv("RUREACH_CONFIG", "/etc/rureach/config.yaml")
+    monkeypatch.setenv("RUREACH_ENV", "/etc/rureach/.env")
+
+    def load_config(*args, **kwargs):
+        raise AssertionError("the quick check must not load a config")
+
+    opened = []
+    real_store = cli.Store
+
+    def store(path):
+        opened.append(path)
+        return real_store(path)
+
+    monkeypatch.setattr(cli, "load_config", load_config)
+    monkeypatch.setattr(cli, "Store", store)
+    before = sorted(p.name for p in tmp_path.iterdir())
+
+    assert main(["check", "198.51.100.11:443"]) == 0
+    assert opened == [":memory:"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+    assert "GLOBALPING_TOKEN" not in os.environ
+
+
+@respx.mock
+def test_globalping_token_from_environment_only(monkeypatch, fast, no_secrets):
+    _, gp_create, _ = mock_apis(CASES)
+    assert main(["check", "198.51.100.11:443"]) == 0
+    assert "authorization" not in gp_create.calls.last.request.headers
+    monkeypatch.setenv("GLOBALPING_TOKEN", "test-token")
+    assert main(["check", "198.51.100.11:443"]) == 0
+    assert gp_create.calls.last.request.headers["authorization"] == "Bearer test-token"
+
+
+def test_quick_config_is_the_monitor_default(no_secrets):
+    cfg = cli.quick_config(use_globalping=True)
+    assert cfg.servers == [] and cfg.database == ":memory:"
+    assert cfg.ru_nodes == "auto" and cfg.control_nodes == ["de", "nl"]
+    assert cfg.globalping.enabled and cfg.globalping.token is None
+    assert cfg.globalping.control_countries == ["DE", "NL"] and cfg.globalping.ru_probes == 3
+    assert cli.quick_config(use_globalping=False).globalping.enabled is False
+
+
+# ---------------------------------------------------------------- check NAME keeps working from the config
+@respx.mock
+def test_check_by_name_uses_the_config(tmp_path, capsys, no_secrets):
+    mock_apis(CASES)
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        f"database: {tmp_path / 'state.db'}\n"
+        "checkhost: {min_request_gap_seconds: 0, poll_interval_seconds: 0, retries: 0}\n"
+        "servers:\n  - {name: fra-1, ip: 203.0.113.10, ports: [443, 22]}\n"
+    )
+    assert main(["-c", str(path), "check", "fra-1", "--port", "443"]) == 1
+    assert "[checkhost] 203.0.113.10:443 -> BLOCKED_RU" in capsys.readouterr().out
+    assert main(["-c", str(path), "check", "no-such-server"]) == 2
+    assert "сервера no-such-server нет в конфиге" in capsys.readouterr().err

@@ -1,8 +1,12 @@
-"""CLI: run | check | status | test-alert | budget, and --once."""
+"""CLI: run | check | status | test-alert | budget, and --once.
+
+`check IP:port ...` is the quick check: no config, no .env, no database, nothing written to disk.
+"""
 from __future__ import annotations
 
 import argparse
 import asyncio
+import ipaddress
 import logging
 import os
 import signal
@@ -13,6 +17,7 @@ from .budget import Budget
 from .classifier import Verdict, combine
 from .config import Config, ConfigError, PortCheck, Server, load_config
 from .messages import SOURCE_TITLE, fmt_ts
+from .models import Status
 from .monitor import Monitor
 from .notify import Notifier, StdoutNotifier, TelegramNotifier
 from .sources.checkhost import CheckHostSource
@@ -46,6 +51,85 @@ def make_sources(cfg: Config, store: Store) -> tuple[CheckHostSource, Globalping
     ch = CheckHostSource(cfg.checkhost, cfg.ru_nodes, cfg.control_nodes)
     gp = GlobalpingSource(cfg.globalping, budget) if cfg.globalping.enabled else None
     return ch, gp, budget
+
+
+# ---------------------------------------------------------------- check: targets and exit codes
+MAX_TARGETS = 10
+# Exit codes of check (README, "Quick check"); --once returns 0 whenever the pass finished.
+EXIT_OK, EXIT_PROBLEM, EXIT_USAGE, EXIT_UNKNOWN = 0, 1, 2, 3
+PROBLEM_STATUSES = {Status.BLOCKED_RU, Status.SPLIT_RU, Status.PARTIAL_RU, Status.DOWN}
+
+
+class TargetError(ValueError):
+    """A check target that is not IPv4:port or [IPv6]:port."""
+
+
+def is_address(text: str) -> bool:
+    """An address has a dot, a colon or a bracket; a server name from the config is a plain word."""
+    return any(c in text for c in ".:[")
+
+
+def parse_target(text: str) -> tuple[str, int]:
+    """'203.0.113.10:443' or '[2001:db8::1]:443' -> (ip, port). Host names are refused: rureach checks IPs."""
+    s = text.strip()
+    ip: ipaddress.IPv4Address | ipaddress.IPv6Address
+    if s.startswith("["):
+        host, closed, rest = s[1:].partition("]")
+        if not closed or (rest and not rest.startswith(":")):
+            raise TargetError(f"{text}: ожидается [IPv6]:порт, например [2001:db8::1]:443")
+        port = rest[1:]
+        try:
+            ip = ipaddress.IPv6Address(host)
+        except ValueError:
+            raise TargetError(f"{text}: в квадратных скобках должен быть IPv6-адрес") from None
+    elif s.count(":") > 1:
+        raise TargetError(f"{text}: IPv6-адрес пишется в квадратных скобках с портом, например [2001:db8::1]:443")
+    else:
+        host, _, port = s.partition(":")
+        if not host:
+            raise TargetError(f"{text}: не указан адрес, ожидается IP:порт, например 203.0.113.10:443")
+        try:
+            ip = ipaddress.IPv4Address(host)
+        except ValueError:
+            if all(c.isdigit() or c == "." for c in host):
+                raise TargetError(f"{text}: некорректный IPv4-адрес {host}") from None
+            raise TargetError(f"{text}: нужен IP-адрес, а не имя хоста ({host}): rureach не обращается к DNS") from None
+    if not port:
+        raise TargetError(f"{text}: не указан порт, например {fmt_target(str(ip), 443)}")
+    if not (port.isascii() and port.isdigit()) or not 1 <= int(port) <= 65535:
+        raise TargetError(f"{text}: порт должен быть числом от 1 до 65535")
+    return str(ip), int(port)
+
+
+def parse_targets(texts: list[str]) -> list[tuple[str, int]]:
+    if len(texts) > MAX_TARGETS:
+        raise TargetError(f"не больше {MAX_TARGETS} целей за раз, передано {len(texts)}")
+    targets: list[tuple[str, int]] = []
+    for text in texts:
+        target = parse_target(text)
+        if target not in targets:  # a repeated target would only spend Globalping tests twice
+            targets.append(target)
+    return targets
+
+
+def exit_code(statuses: list[Status]) -> int:
+    """0: all OK; 1: any BLOCKED_RU, SPLIT_RU, PARTIAL_RU or DOWN; 3: any UNKNOWN and none of those."""
+    if any(s in PROBLEM_STATUSES for s in statuses):
+        return EXIT_PROBLEM
+    if any(s is Status.UNKNOWN for s in statuses):
+        return EXIT_UNKNOWN
+    return EXIT_OK
+
+
+def quick_config(use_globalping: bool) -> Config:
+    """The monitor's defaults with no file at all: no config.yaml, no .env, no database on disk.
+
+    GLOBALPING_TOKEN comes from the environment if it is set; without it Globalping is used anonymously.
+    """
+    cfg = Config(servers=[], database=":memory:")
+    cfg.globalping.enabled = use_globalping
+    cfg.globalping.token = os.environ.get("GLOBALPING_TOKEN") or None
+    return cfg
 
 
 # ---------------------------------------------------------------- commands
@@ -94,23 +178,29 @@ def _print_verdict(v: Verdict, port: int) -> None:
 
 
 async def cmd_check(cfg: Config, args: argparse.Namespace) -> int:
-    server = cfg.find_server(args.target)
+    """check NAME: a server from the config with node tables; Globalping tests count in the monitor's budget."""
+    if len(args.targets) != 1:
+        print("ошибка: имя сервера из конфига указывается одно", file=sys.stderr)
+        return EXIT_USAGE
+    server = cfg.find_server(args.targets[0])
     if server is None:
-        ports = args.port or [443]
-        server = Server(name=args.target, ip=args.target, checks=[PortCheck(p) for p in ports])
-    elif args.port:
+        print(f"ошибка: сервера {args.targets[0]} нет в конфиге; адрес проверяется так: rureach check IP:порт", file=sys.stderr)
+        return EXIT_USAGE
+    if args.port:
         server = Server(server.name, server.ip, [PortCheck(p) for p in args.port], server.tags)
+    source = args.source or "checkhost"
+    statuses: list[Status] = []
     store = Store(cfg.database)
     ch, gp, budget = make_sources(cfg, store)
     mon = Monitor(cfg, store, StdoutNotifier(), ch, gp, budget)
     try:
-        if args.source in ("checkhost", "all"):
+        if source in ("checkhost", "all"):
             await mon.refresh_nodes()
         for port in server.ports:
             verdicts: list[Verdict] = []
-            if args.source in ("checkhost", "all"):
+            if source in ("checkhost", "all"):
                 verdicts.append(mon.classify_ch(await ch.check(server.ip, port)))
-            if args.source in ("globalping", "all"):
+            if source in ("globalping", "all"):
                 if gp is None:
                     print("Globalping выключен в конфиге")
                 else:
@@ -119,15 +209,69 @@ async def cmd_check(cfg: Config, args: argparse.Namespace) -> int:
             for v in verdicts:
                 _print_verdict(v, port)
                 print()
+            c = combine(verdicts)
+            statuses.append(c.status)
             if len(verdicts) > 1:
-                c = combine(verdicts)
-                print(f"==> {server.ip}:{port} сведённо: {c.status} ({c.reason})\n")
+                print(f"==> {fmt_target(server.ip, port)} сведённо: {c.status} ({c.reason})\n")
     finally:
         await ch.aclose()
         if gp:
             await gp.aclose()
         store.close()
-    return 0
+    return exit_code(statuses)
+
+
+async def cmd_quick_check(cfg: Config, targets: list[tuple[str, int]], source: str) -> int:
+    """check IP:port ...: the monitor's logic and verdicts for addresses, printed like --once, plus links."""
+    store = Store(":memory:")
+    ch, gp, budget = make_sources(cfg, store)
+    mon = Monitor(cfg, store, StdoutNotifier(), ch, gp, budget)
+    use_ch = source in ("checkhost", "all")
+    rows: list[tuple[str, list[Verdict], Status]] = []
+    try:
+        if use_ch and any(":" not in ip for ip, _ in targets):  # check-host checks IPv4 only
+            await mon.refresh_nodes()
+        width = max([22, *(len(fmt_target(ip, port)) for ip, port in targets)])
+        print(f"{'адрес':<{width}} {'класс':<11} источники", flush=True)
+        for ip, port in targets:
+            verdicts: list[Verdict] = []
+            if use_ch:
+                verdicts.append(mon.classify_ch(await ch.check(ip, port)))
+            if gp is not None:
+                res = await gp.check(ip, port, priority="manual")
+                verdicts.append(mon.classify_gp(await gp.screen(res, priority="manual")))
+            combined = combine(verdicts)
+            target = fmt_target(ip, port)
+            print(f"{target:<{width}} {str(combined.status):<11} {_once_details(verdicts)}", flush=True)
+            rows.append((target, verdicts, combined.status))
+        links = [(t, v.source, v.result.link) for t, verdicts, _ in rows for v in verdicts if v.result and v.result.link]
+        if links:
+            print("\nссылки на отчёты и замеры:")
+            for target, source_name, link in links:
+                print(f"  {target:<{width}} {SOURCE_TITLE.get(source_name, source_name):<10} {link}")
+        tail = f", тестов Globalping списано: {budget.spent()}" if gp is not None else ", Globalping не использовался"
+        print(f"\nпроверено целей: {len(rows)}{tail}")
+    finally:
+        await ch.aclose()
+        if gp:
+            await gp.aclose()
+        store.close()
+    return exit_code([status for _, _, status in rows])
+
+
+def run_quick_check(args: argparse.Namespace) -> int:
+    names = [t for t in args.targets if not is_address(t)]
+    try:
+        if names:
+            raise TargetError(f"адреса и имена серверов из конфига в одной команде не смешиваются: {', '.join(names)}")
+        if args.port:
+            raise TargetError("--port только с именем сервера из конфига; адрес пишется как IP:порт")
+        targets = parse_targets(args.targets)
+    except TargetError as e:
+        print(f"ошибка: {e}", file=sys.stderr)
+        return EXIT_USAGE
+    source = args.source or "all"
+    return asyncio.run(cmd_quick_check(quick_config(use_globalping=source in ("globalping", "all")), targets, source))
 
 
 def fmt_target(ip: str, port: int) -> str:
@@ -261,10 +405,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("run", help="основной цикл")
-    c = sub.add_parser("check", help="разовая проверка без уведомлений")
-    c.add_argument("target", help="имя сервера из конфига или IP")
-    c.add_argument("--port", type=int, action="append", help="порт (можно несколько); по умолчанию из конфига")
-    c.add_argument("--source", choices=["checkhost", "globalping", "all"], default="checkhost")
+    c = sub.add_parser(
+        "check",
+        help="разовая проверка без уведомлений: IP:порт без конфига или сервер из конфига",
+        description="IP:порт или [IPv6]:порт (до 10 целей): проверка без конфига, .env и БД, вердикт как у монитора. "
+                    "Имя сервера из конфига: проверка его портов с таблицей узлов.",
+        epilog="коды выхода: 0 - все цели OK; 1 - есть BLOCKED_RU, SPLIT_RU, PARTIAL_RU или DOWN; "
+               "2 - ошибка аргументов или конфига; 3 - есть UNKNOWN и нет проблем из кода 1",
+    )
+    c.add_argument("targets", nargs="+", metavar="TARGET", help="IP:порт, [IPv6]:порт или имя сервера из конфига")
+    c.add_argument("--port", type=int, action="append", help="только с именем сервера: порт (можно несколько); по умолчанию из конфига")
+    c.add_argument(
+        "--source", choices=["checkhost", "globalping", "all"], default=None,
+        help="источники: по умолчанию all для адресов, checkhost для сервера из конфига",
+    )
     sub.add_parser("status", help="текущее состояние из БД")
     sub.add_parser("test-alert", help="тестовое сообщение в Telegram")
     b = sub.add_parser("budget", help="расход тестов Globalping за последний час")
@@ -279,6 +433,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--once запускается без команды")
     if not args.once and not args.cmd:
         parser.error("нужна команда (run, check, status, budget, test-alert) или --once")
+    if args.cmd == "check" and any(is_address(t) for t in args.targets):
+        # quick check: decided before load_config, so no config.yaml or .env is ever opened
+        setup_logging(args.verbose, quiet=True)
+        return run_quick_check(args)
     # --once prints a table to stdout: only warnings go to stderr unless -v is given
     setup_logging(args.verbose, quiet=args.once)
     try:

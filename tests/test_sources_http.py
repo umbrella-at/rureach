@@ -74,6 +74,17 @@ def test_default_control_spec_and_warning_for_country_without_nodes(caplog):
 
 
 @respx.mock
+async def test_checkhost_does_not_ask_about_ipv6():
+    """check-host answers invalid_url to every IPv6 form of check-tcp: no request, an unsupported result."""
+    tcp = respx.get("https://check-host.net/check-tcp").mock(return_value=httpx.Response(200, json={"error": "invalid_url"}))
+    src = CheckHostSource(CheckHostConfig(min_request_gap_seconds=0), "auto", ["de", "nl"])
+    r = await src.check("2001:db8::1", 443)
+    await src.aclose()
+    assert (r.available, r.unsupported, r.error) == (False, True, "check-host не проверяет IPv6")
+    assert not tcp.called
+
+
+@respx.mock
 async def test_checkhost_requests_only_nodes_from_catalog():
     """A country without nodes (fi here) must not turn into a request for a guessed node such as fi1."""
     ft = FakeTime()

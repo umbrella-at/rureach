@@ -10,6 +10,7 @@ Protocol (verified against the live API):
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import time
 from collections.abc import Callable
@@ -202,6 +203,9 @@ class CheckHostSource:
 
     async def check(self, ip: str, port: int, **_: Any) -> SourceResult:
         started = time.time()
+        if ipaddress.ip_address(ip).version == 6:
+            # check-host answers invalid_url to every IPv6 form of check-tcp (checked December 2026)
+            return SourceResult.unavailable(NAME, ip, port, "check-host не проверяет IPv6", started_at=started, unsupported=True)
         nodes = self.ru_nodes + self.control_nodes
         async with self._sem:
             try:
