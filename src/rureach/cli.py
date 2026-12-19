@@ -130,6 +130,11 @@ async def cmd_check(cfg: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def fmt_target(ip: str, port: int) -> str:
+    """203.0.113.10:443, [2001:db8::1]:443."""
+    return f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
+
+
 def _once_details(verdicts: list[Verdict]) -> str:
     return "; ".join(f"{SOURCE_TITLE.get(v.source, v.source)} {v.status} ({v.reason})" for v in verdicts)
 
@@ -149,7 +154,9 @@ async def cmd_once(cfg: Config, args: argparse.Namespace) -> int:
     pairs = 0
     try:
         await mon.refresh_nodes()
-        print(f"{'сервер':<16} {'адрес':<22} {'класс':<11} источники", flush=True)
+        name_w = max([16, *(len(s.name) for s in cfg.servers)])
+        addr_w = max([22, *(len(fmt_target(s.ip, p)) for s in cfg.servers for p in s.ports)])
+        print(f"{'сервер':<{name_w}} {'адрес':<{addr_w}} {'класс':<11} источники", flush=True)
         for server in cfg.servers:
             for port in server.ports:
                 verdicts = [mon.classify_ch(await ch.check(server.ip, port))]
@@ -157,8 +164,8 @@ async def cmd_once(cfg: Config, args: argparse.Namespace) -> int:
                     res = await gp.check(server.ip, port, priority="manual")
                     verdicts.append(mon.classify_gp(await gp.screen(res, priority="manual")))
                 combined = combine(verdicts)
-                target = f"{server.ip}:{port}"
-                print(f"{server.name[:16]:<16} {target:<22} {str(combined.status):<11} {_once_details(verdicts)}", flush=True)
+                target = fmt_target(server.ip, port)
+                print(f"{server.name:<{name_w}} {target:<{addr_w}} {str(combined.status):<11} {_once_details(verdicts)}", flush=True)
                 pairs += 1
         tail = f", тестов Globalping списано: {budget.spent()}" if gp is not None else ", Globalping выключен в конфиге"
         print(f"\nпроверено пар сервер+порт: {pairs}{tail}")
@@ -173,7 +180,12 @@ async def cmd_once(cfg: Config, args: argparse.Namespace) -> int:
 def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
     store = Store(cfg.database)
     tz = cfg.tz
-    print(f"{'сервер':<16} {'ip':<16} {'состояние':<11} {'с':<12} {'кандидат':<15} {'посл. успешная':<15} {'Globalping (посл.)':<28} порты")
+    name_w = max([16, *(len(s.name) for s in cfg.servers)])
+    ip_w = max([16, *(len(s.ip) for s in cfg.servers)])
+    print(
+        f"{'сервер':<{name_w}} {'ip':<{ip_w}} {'состояние':<11} {'с':<12} {'кандидат':<15} "
+        f"{'посл. успешная':<15} {'Globalping (посл.)':<28} порты"
+    )
     for s in cfg.servers:
         st, ports = store.get_state(s.name)
         cand = f"{st.candidate} {st.candidate_count}/{cfg.confirm_count}" if st.candidate else ""
@@ -181,7 +193,7 @@ def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
         gp_txt = f"{gp_row['verdict']} {fmt_ts(gp_row['ts'], tz)}" if gp_row else "-"
         ports_txt = " ".join(f"{p}:{ports[p]}" for p in s.ports if p in ports)
         print(
-            f"{s.name[:16]:<16} {s.ip:<16} {str(st.state or '-'):<11} {fmt_ts(st.since, tz):<12} {cand:<15} "
+            f"{s.name:<{name_w}} {s.ip:<{ip_w}} {str(st.state or '-'):<11} {fmt_ts(st.since, tz):<12} {cand:<15} "
             f"{fmt_ts(st.last_success_at, tz):<15} {gp_txt:<28} {ports_txt}"
         )
     down = store.get_meta("checkhost_down_since")

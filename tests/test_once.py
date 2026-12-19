@@ -147,3 +147,28 @@ def test_once_and_a_command_exclude_each_other(tmp_path, argv):
     with pytest.raises(SystemExit) as e:
         main(["-c", str(_config(tmp_path)), *argv])
     assert e.value.code == 2
+
+
+LONG_NAME = "fra-edge-gateway-01"  # 19 characters: longer than the old 16-character column
+
+
+@respx.mock
+def test_once_and_status_show_long_names_whole(tmp_path, capsys, no_secrets):
+    _mock_apis()
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        f"database: {tmp_path / 'state.db'}\n"
+        "checkhost: {min_request_gap_seconds: 0, poll_interval_seconds: 0, retries: 0}\n"
+        "globalping: {enabled: false}\n"
+        "servers:\n"
+        "  - {name: fra-edge-gateway, ip: 203.0.113.10, ports: [443]}\n"
+        f"  - {{name: {LONG_NAME}, ip: 198.51.100.11, ports: [443]}}\n"
+    )
+    assert main(["-c", str(path), "--once"]) == 0
+    out = capsys.readouterr().out
+    assert re.search(rf"^{LONG_NAME}\s+198\.51\.100\.11:443\s+OK\s", out, re.M)
+    assert re.search(r"^fra-edge-gateway\s+203\.0\.113\.10:443\s+BLOCKED_RU\s", out, re.M)
+
+    assert main(["-c", str(path), "status"]) == 0
+    out = capsys.readouterr().out
+    assert re.search(rf"^{LONG_NAME}\s+198\.51\.100\.11\s", out, re.M)
