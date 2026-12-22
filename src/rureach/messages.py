@@ -161,6 +161,21 @@ def checkhost_recovered_message(duration: float | None) -> str:
     return f"✅ <b>check-host.net снова отвечает</b> (был недоступен {fmt_duration(duration)})"
 
 
+def checkhost_blind_message(since: float, now: float, tz: ZoneInfo, share: float, fallback: bool) -> str:
+    lines = [
+        "⚠️ <b>check-host.net отвечает, но данных нет</b>",
+        f"с {fmt_ts(since, tz)} ({fmt_duration(now - since)})",
+        f"Проверок без вердикта: {100 * share:.0f}%. Не хватает узлов с результатом, на ваши серверы это не указывает.",
+    ]
+    if fallback:
+        lines.append("Основной источник временно: Globalping (с учётом бюджета).")
+    return "\n".join(lines)
+
+
+def checkhost_sees_again_message(duration: float) -> str:
+    return f"✅ <b>check-host.net снова даёт данные</b> (почти не давал {fmt_duration(duration)})"
+
+
 def daily_summary(
     rows: list[dict],
     tz: ZoneInfo,
@@ -168,6 +183,8 @@ def daily_summary(
     checkhost_ok: bool,
     budget_line: str | None,
     failures_line: str | None = None,
+    checkhost_blind: bool = False,
+    no_verdict_line: str | None = None,
 ) -> str:
     """rows: {name, ip, state, since, last_success_at}."""
     head = f"📋 <b>Сводка</b> {datetime.fromtimestamp(now, tz).strftime('%d.%m.%Y %H:%M')}"
@@ -180,7 +197,10 @@ def daily_summary(
         counts[r["state"] or "-"] = counts.get(r["state"] or "-", 0) + 1
     lines = [head, "<pre>" + escape("\n".join(table)) + "</pre>"]
     lines.append("Итого: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())))
-    lines.append(f"check-host: {'отвечает' if checkhost_ok else 'НЕДОСТУПЕН'}")
+    ch_state = "НЕДОСТУПЕН" if not checkhost_ok else "отвечает, но ДАННЫХ НЕТ" if checkhost_blind else "отвечает"
+    lines.append(f"check-host: {ch_state}")
+    if no_verdict_line:
+        lines.append(escape(no_verdict_line))
     if budget_line:
         lines.append(budget_line)
     if failures_line:

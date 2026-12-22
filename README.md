@@ -116,9 +116,10 @@ How node results are read:
 - The state changes only after the new value came `confirm_count` times in a row (2 by default). `UNKNOWN` neither confirms a candidate nor resets it.
 - The first non-OK result does not wait for the next interval: a re-check follows in 60 s, at most `max_quick_retries` times.
 - One alert comes after `alert_raise_minutes` minutes in a row not `OK` (20 by default), and the all-clear with the downtime after `alert_clear_minutes` minutes in a row `OK` (30 by default). Changes between `PARTIAL_RU`, `SPLIT_RU` and `BLOCKED_RU` during an active alert send nothing. The timers live in the database and survive a restart.
-- If Telegram did not accept a message, the alert is not marked as sent and the next check sends it again.
+- If Telegram did not accept a message, it is not marked as sent and the next check sends it again. This covers the server alerts and the messages about check-host. If check-host is back before the message about its failure got through, neither that message nor the all-clear is sent.
 - If check-host is unavailable for more than 30 minutes, one message is sent, and one more when it is back.
-- A daily summary at `daily_summary_time` also shows that the monitor is alive. It counts the check-host checks with a problem per server over the day.
+- If check-host answers but gives almost no verdicts (see [check-host.net](https://github.com/umbrella-at/rureach#check-hostnet)), there is a separate message, "check-host.net отвечает, но данных нет", and one more when the data is back.
+- A daily summary at `daily_summary_time` also shows that the monitor is alive. It counts the check-host checks with a problem per server over the day, and the checks without a verdict if they are 5% or more.
 
 Example alert (messages are sent with `parse_mode=HTML`, shown here without markup):
 
@@ -164,6 +165,8 @@ Both services see the addresses and ports you check and keep the results: see [P
 - The node list comes from check-host (`/nodes/hosts`) at start and every `checkhost.nodes_refresh_hours` (24 by default). A country without a node gives no control node and a warning in the log. check-host had no node in FI in December 2026, so the default is DE and NL.
 - The defaults are set for this: at least 3 s between any two requests (`min_request_gap_seconds`), at most 2 checks at a time (`max_concurrent`), exponential backoff on `limit_exceeded`, 429, 5xx and timeouts, each server once per 10 minutes (`interval_minutes`). A check is one `check-tcp` request and a few `check-result` polls.
 - If check-host stays unavailable for longer than `fallback_after_minutes`, Globalping becomes the primary source (`fallback`).
+- A node can answer `[null, {"message": "Connect timeout"}]` instead of `[{"error": "Connection timed out"}]`. The monitor treats it as a failure of the check-host node, not of your server: the node is left out and shown as "сбой узла check-host". check-host does not document this form, so this is a conclusion from observations made in December 2026. The share of such answers was about the same for working and for dead servers, and one node gave this answer for a live, a silent and a refusing target alike, while other nodes reported the refusal as `[{"error": "Connection refused"}]`.
+- When too many nodes fail or stay silent, check-host is up but gives no verdicts: the monitor is blind. This state starts when 80% or more of the check-host answers over the last `fallback_after_minutes` (30 by default, and never less than three rounds) have no verdict, and ends when the share falls to 30% or less. Globalping becomes the primary source for that time, as in an outage. Telegram gets "check-host.net отвечает, но данных нет" with the start time and the share, and "check-host.net снова даёт данные" with the duration at the end. The state survives a restart. IPv6 targets are not counted.
 
 ### Globalping
 
@@ -190,7 +193,7 @@ On 429 the source waits for `Retry-After` / `X-RateLimit-Reset` and returns `UNK
 |---|---|---|---|
 | `confirm_on_alert` | check-host gave a result different from the confirmed state, or the server has an unconfirmed candidate | ports where check-host is not OK, and ports that were not OK (recovery check) | `confirm` |
 | `baseline` | in the background, every `baseline_interval_minutes`, spread over the interval | the `primary` port only | `baseline` |
-| `fallback` | check-host unavailable for longer than `fallback_after_minutes` | all, with the interval stretched to fit the budget | `fallback` |
+| `fallback` | check-host unavailable for longer than `fallback_after_minutes`, or blind | all without a check-host verdict, with the interval stretched to fit the budget | `fallback` |
 
 So while a block is confirmed and check-host keeps showing it, Globalping is not used. `SPLIT_RU` is the exception: check-host cannot see it, so recovery from it is not counted without Globalping.
 

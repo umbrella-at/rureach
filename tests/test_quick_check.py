@@ -361,3 +361,23 @@ def test_quick_check_as_root_is_not_refused(fast, capsys, no_secrets, monkeypatc
     assert main(["check", "198.51.100.11:443"]) == 0
     assert "OK" in capsys.readouterr().out
     assert list(tmp_path.iterdir()) == []
+
+
+# ------------------------------------------------ check-host nodes that failed themselves
+@respx.mock
+def test_failed_nodes_are_shown_and_not_counted(capsys, fast, no_secrets, monkeypatch, tmp_path):
+    """Four of five Russian nodes answer [null, {"message": ...}]: no verdict, exit code 3, not a block."""
+    monkeypatch.chdir(tmp_path)
+    ru = [f"ru{i}.node.check-host.net" for i in range(1, 6)]
+    de = "de1.node.check-host.net"
+    hosts = {n: {"asn": "AS64500", "ip": "192.0.2.1", "location": [n[:2], "X", "Y"]} for n in [*ru, de]}
+    respx.get("https://check-host.net/nodes/hosts").mock(return_value=httpx.Response(200, json={"nodes": hosts}))
+    start = {"ok": 1, "request_id": "r1", "permanent_link": "https://report.invalid/r1",
+             "nodes": {n: [n[:2], "X", "Y", "192.0.2.1", "AS64500"] for n in [*ru, de]}}
+    respx.get("https://check-host.net/check-tcp").mock(return_value=httpx.Response(200, json=start))
+    opened = [{"address": "203.0.113.10", "time": 0.02}]
+    result = {**{n: [None, {"message": "Connect timeout"}] for n in ru[:4]}, ru[4]: opened, de: opened}
+    respx.get("https://check-host.net/check-result/r1").mock(return_value=httpx.Response(200, json=result))
+    code = main(["check", "203.0.113.10:443", "--source", "checkhost"])
+    row = _rows(capsys.readouterr().out)["203.0.113.10:443"]
+    assert (code, row[0]) == (3, "UNKNOWN") and "1 < 2" in row[1]

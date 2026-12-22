@@ -186,6 +186,18 @@ class Store:
         ).fetchall()
         return {r["server"]: (int(r["bad"]), int(r["total"])) for r in rows}
 
+    def checkhost_answers_since(self, since: float) -> list[tuple[float, bool, bool]]:
+        """(ts, check-host answered, the verdict is known) per check, oldest first.
+
+        IPv6 targets are left out: check-host cannot check them, they say nothing about it.
+        """
+        rows = self.db.execute(
+            "SELECT ts, substr(nodes_json, 1, 8) = '{\"nodes\"' AS answered, verdict != 'UNKNOWN' AS known"
+            " FROM checks WHERE source='checkhost' AND ts > ? AND instr(ip, ':') = 0 ORDER BY ts, id",
+            (since,),
+        ).fetchall()
+        return [(r["ts"], bool(r["answered"]), bool(r["known"])) for r in rows]
+
     # --- meta ---
     def get_meta(self, key: str, default: Any = None) -> Any:
         row = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()

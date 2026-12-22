@@ -444,7 +444,7 @@ async def test_target_checkhost_cannot_check_is_not_an_outage(env):
     ch.check = unsupported
     gp.script = ["real_open"]
     await rounds(mon, clock, 20, step=120)  # 40 minutes, longer than unavailable_alert_minutes
-    assert mon.ch_down_since is None and store.get_meta("checkhost_down_since") is None
+    assert mon.ch_down.since is None and store.get_meta("checkhost_down_since") is None
     assert not any("check-host.net недоступен" in m for m in notifier.sent)
 
 

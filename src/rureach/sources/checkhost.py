@@ -5,7 +5,11 @@ Protocol (verified against the live API):
     -> {"ok":1, "request_id": "...", "permanent_link": "...", "nodes": {id: [cc, country, city, ip, asn]}}
     -> when the rate limit is exceeded: HTTP 200 {"error": "limit_exceeded"}  (not 429!)
   GET /check-result/<request_id>
-    -> {node_id: null | [{"address": ip, "time": 0.0148}] | [{"error": "Connection refused"}]}
+    -> {node_id: null | [{"address": ip, "time": 0.0148}] | [{"error": "Connection refused"}]
+                 | [null, {"message": "Connect timeout"}]}
+  The last form is not in the API docs. It is a failure of the check-host node, not of the target: on
+  22 December 2026 one node answered it for a live, a silent and a refusing target alike, while the other
+  nodes reported the real refusal as {"error": "Connection refused"}.
 """
 from __future__ import annotations
 
@@ -25,6 +29,8 @@ from .base import USER_AGENT, SourceError, backoff_delay
 log = logging.getLogger(__name__)
 
 NAME = "checkhost"
+NODE_FAILED = "node_failed"  # error_kind: the check-host node itself did not run the check
+_warned_shapes: set[str] = set()  # unknown answer shapes already reported in the log, once per process
 FALLBACK_RU_NODES = ["ru1.node.check-host.net", "ru2.node.check-host.net", "ru3.node.check-host.net"]
 
 
@@ -95,6 +101,19 @@ def parse_start_nodes(nodes: dict[str, list[Any]]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def answer_shape(value: Any, depth: int = 0) -> str:
+    """Structure of an answer without its values: fit for the log, an address cannot get in."""
+    if depth > 4:
+        return "..."
+    if isinstance(value, dict):
+        # keys come from the remote side too: only plain words are shown
+        items = sorted((k if k.isidentifier() else "?", answer_shape(v, depth + 1)) for k, v in value.items())
+        return "{" + ", ".join(f"{k}: {v}" for k, v in items[:8]) + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(answer_shape(v, depth + 1) for v in value[:8]) + "]"
+    return "null" if value is None else type(value).__name__
+
+
 def parse_node_value(node_id: str, value: Any, info: dict[str, Any], final: bool) -> NodeResult | None:
     """Parse the value of a single node from /check-result. None = not ready yet (and not final)."""
     base = dict(
@@ -113,7 +132,14 @@ def parse_node_value(node_id: str, value: Any, info: dict[str, Any], final: bool
             return NodeResult(ok=True, rtt=round(float(item["time"]) * 1000, 1), **base)
         if item.get("error"):
             return NodeResult(ok=False, error=str(item["error"]), **base)
+    if isinstance(value, list) and len(value) == 2 and value[0] is None and isinstance(value[1], dict) and value[1].get("message"):
+        # The node failed, the target was not checked: no result, whatever the text says (see the protocol above).
+        return NodeResult(ok=None, error=f"сбой узла check-host: {str(value[1]['message']).strip()}"[:200], error_kind=NODE_FAILED, **base)
     # Unknown format: counted neither as success nor as a target error.
+    shape = answer_shape(value)
+    if shape not in _warned_shapes:
+        _warned_shapes.add(shape)
+        log.warning("check-host: незнакомый формат ответа узла %s: %s (такие ответы не учитываются)", node_id.split(".")[0], shape)
     return NodeResult(ok=None, error=f"непонятный ответ узла: {value!r}"[:200], **base)
 
 

@@ -24,6 +24,51 @@ log = logging.getLogger(__name__)
 
 NOT_ALARM = (Status.OK, Status.UNKNOWN)
 
+# check-host answers but gives almost no verdicts ("blind"): share of its answers without a verdict in the window
+BLIND_ENTER = 0.8
+BLIND_EXIT = 0.3  # well below BLIND_ENTER: with one server a single good check of three must not end it
+BLIND_MIN_ANSWERS = 3  # one server with one port gives three answers in 30 minutes
+SUMMARY_NO_VERDICT_SHARE = 0.05  # the daily summary mentions checks without a verdict from this share on
+
+
+class SourceTrouble:
+    """A problem with check-host itself and what the chat knows about it. Kept in the database, survives a restart.
+
+    since: start of the current problem, None if there is none.
+    told: the chat has got the message about the current problem.
+    owed: length of an earlier problem the chat was told about, while its all-clear is not delivered yet.
+    """
+
+    def __init__(self, store: Store, since_key: str, told_key: str, owed_key: str):
+        self.store = store
+        self.keys = (since_key, told_key, owed_key)
+        self.since: float | None = store.get_meta(since_key)
+        self.told = bool(store.get_meta(told_key, False))
+        self.owed: float | None = store.get_meta(owed_key)
+
+    def _save(self, since: float | None, told: bool, owed: float | None) -> None:
+        self.since, self.told, self.owed = since, told, owed
+        # since goes last: after a crash in between the problem is found again rather than lost
+        for key, value in reversed(list(zip(self.keys, (since, told, owed), strict=True))):
+            self.store.set_meta(key, value)
+
+    def begin(self, since: float) -> None:
+        self._save(since, False, self.owed)
+
+    def end(self, now: float) -> None:
+        assert self.since is not None
+        # a problem nobody was told about needs no all-clear, but an earlier one may still be owed
+        self._save(None, False, now - self.since if self.told else self.owed)
+
+    def problem_delivered(self, since: float, now: float) -> None:
+        if self.since == since:
+            self._save(since, True, None)
+        else:  # it ended while the message was on its way: now the chat knows about it
+            self._save(self.since, self.told, now - since)
+
+    def recovery_delivered(self) -> None:
+        self._save(self.since, self.told, None)
+
 
 class Monitor:
     def __init__(
@@ -52,8 +97,9 @@ class Monitor:
         self.port_combined: dict[str, dict[int, Combined]] = {s.name: {} for s in cfg.servers}
         self.last_ch: dict[tuple[str, int], tuple[float, SourceResult]] = {}
         self.last_gp: dict[tuple[str, int], tuple[float, SourceResult]] = {}
-        self.ch_down_since: float | None = store.get_meta("checkhost_down_since")
-        self.ch_alert_sent: bool = bool(store.get_meta("checkhost_alert_sent", False))
+        self.ch_down = SourceTrouble(store, "checkhost_down_since", "checkhost_alert_sent", "checkhost_recovery_owed")
+        self.ch_blind = SourceTrouble(store, "checkhost_blind_since", "checkhost_blind_alert_sent", "checkhost_blind_recovery_owed")
+        self._ch_notice_in_flight = False
         self.last_round_at: float | None = None  # for heartbeat: the check loop is alive
 
     # ------------------------------------------------------------------ helpers
@@ -66,10 +112,14 @@ class Monitor:
         return classify_source(r, min_ru=g.min_ru_probes, min_control=g.min_control_probes)
 
     def fallback_active(self, now: float | None = None) -> bool:
-        if not (self.gp and self.cfg.globalping.fallback and self.ch_down_since):
+        if not (self.gp and self.cfg.globalping.fallback):
+            return False
+        if self.ch_blind.since is not None:  # the blindness window is already as long as fallback_after_minutes
+            return True
+        if self.ch_down.since is None:
             return False
         now = self.clock() if now is None else now
-        return now - self.ch_down_since >= self.cfg.globalping.fallback_after_minutes * 60
+        return now - self.ch_down.since >= self.cfg.globalping.fallback_after_minutes * 60
 
     def fallback_interval_seconds(self) -> float:
         """Round interval in fallback mode, so as to stay within the fallback budget share."""
@@ -159,27 +209,80 @@ class Monitor:
         )
 
     # ------------------------------------------------------- check-host health
-    async def _update_ch_availability(self, results: list[SourceResult]) -> None:
+    # The two _update methods only keep the state and never wait, so parallel rounds cannot get in between.
+    # Messages are sent from that state by _send_ch_notices.
+    def _update_ch_availability(self, results: list[SourceResult]) -> None:
         now = self.clock()
         # a target check-host cannot check (IPv6) tells nothing about check-host being up or down
         results = [r for r in results if not r.unsupported]
         if results and all(not r.available for r in results):
-            if self.ch_down_since is None:
-                self.ch_down_since = now
-                self.store.set_meta("checkhost_down_since", now)
-            limit = self.cfg.checkhost.unavailable_alert_minutes * 60
-            if not self.ch_alert_sent and now - self.ch_down_since >= limit:
-                self.ch_alert_sent = True
-                self.store.set_meta("checkhost_alert_sent", True)
-                fb = bool(self.gp and self.cfg.globalping.fallback)
-                await self.notifier.send(messages.checkhost_unavailable_message(self.ch_down_since, now, self.cfg.tz, fb))
-        elif any(r.available for r in results) and self.ch_down_since is not None:
-            if self.ch_alert_sent:
-                await self.notifier.send(messages.checkhost_recovered_message(now - self.ch_down_since))
-            self.ch_down_since = None
-            self.ch_alert_sent = False
-            self.store.set_meta("checkhost_down_since", None)
-            self.store.set_meta("checkhost_alert_sent", False)
+            if self.ch_down.since is None:
+                self.ch_down.begin(now)
+        elif any(r.available for r in results) and self.ch_down.since is not None:
+            self.ch_down.end(now)
+
+    def blind_window_seconds(self) -> float:
+        """At least three rounds of one server, however rare the rounds are."""
+        return 60 * max(self.cfg.globalping.fallback_after_minutes, 3 * self.cfg.interval_minutes)
+
+    def _update_ch_blindness(self, results: list[SourceResult]) -> None:
+        """check-host is up but almost every answer has too few working nodes for a verdict.
+
+        Looks at the share of answers without a verdict in a sliding window, not at a run of them: a rare
+        good check must not hide the outage. The window is read from the database, so a restart does not reset it.
+        Failed API calls are not answers: they belong to _update_ch_availability.
+        """
+        if not any(r.available for r in results):
+            return  # nothing new about the quality of answers
+        now, window = self.clock(), self.blind_window_seconds()
+        answers = [(ts, known) for ts, answered, known in self.store.checkhost_answers_since(now - window) if answered]
+        if len(answers) < BLIND_MIN_ANSWERS:
+            return
+        share = sum(not known for _, known in answers) / len(answers)
+        if self.ch_blind.since is None:
+            # after a start or an API outage the window is not full yet: a short failure is not blindness
+            # (one server: checks at 0, 10 and 20 minutes fill a 30-minute window; 1.1 leaves room for uneven rounds)
+            covered = answers[0][0] <= now - window + 1.1 * self.cfg.interval_minutes * 60
+            if share < BLIND_ENTER or not covered:
+                return
+            self.store.set_meta("checkhost_blind_share", share)
+            self.ch_blind.begin(next(ts for ts, known in answers if not known))
+            log.warning("check-host отвечает, но данных нет: без вердикта %d из %d проверок", round(share * len(answers)), len(answers))
+        elif share <= BLIND_EXIT:
+            self.ch_blind.end(now)
+            log.warning("check-host снова даёт данные")
+
+    async def _send_ch_notices(self) -> None:
+        """Send what the chat does not know about check-host yet. Undelivered messages are tried again after the next round.
+
+        One sender at a time: a hanging send() lasts longer than the gap between rounds of different servers,
+        and a second round would send the same message again. The other rounds do not wait for it.
+        """
+        if self._ch_notice_in_flight:
+            return
+        self._ch_notice_in_flight = True
+        try:
+            tz, fallback = self.cfg.tz, bool(self.gp and self.cfg.globalping.fallback)
+            silent = self.cfg.checkhost.unavailable_alert_minutes * 60
+            for trouble, after in ((self.ch_down, silent), (self.ch_blind, 0)):
+                since, now = trouble.since, self.clock()
+                if since is None:
+                    if trouble.owed is None:
+                        continue
+                    make = messages.checkhost_recovered_message if trouble is self.ch_down else messages.checkhost_sees_again_message
+                    if not await self.notifier.send(make(trouble.owed)):
+                        return  # Telegram does not work now: no point in trying the other message
+                    trouble.recovery_delivered()
+                elif not trouble.told and now - since >= after:
+                    if trouble is self.ch_down:
+                        text = messages.checkhost_unavailable_message(since, now, tz, fallback)
+                    else:
+                        text = messages.checkhost_blind_message(since, now, tz, self.store.get_meta("checkhost_blind_share", 1.0), fallback)
+                    if not await self.notifier.send(text):
+                        return
+                    trouble.problem_delivered(since, self.clock())
+        finally:
+            self._ch_notice_in_flight = False
 
     # ------------------------------------------------------------------ rounds
     async def round(self, server: Server, reason: str = "regular") -> ServerState:
@@ -189,7 +292,7 @@ class Monitor:
             # port statuses as of the last confirmed state
             confirmed = {**saved_ports, **self._confirmed_ports(server.name)}
             ch_results = await asyncio.gather(*(self.ch.check(server.ip, p) for p in server.ports))
-            await self._update_ch_availability(list(ch_results))
+            self._update_ch_availability(list(ch_results))
             now = self.clock()
 
             ch_v: dict[int, Verdict] = {}
@@ -198,6 +301,7 @@ class Monitor:
                 self._record(server, ch_v[p])
                 if r.available:
                     self.last_ch[(server.name, p)] = (now, r)
+            self._update_ch_blindness([r for r in ch_results if not r.unsupported])
 
             gp_v: dict[int, Verdict] = {}
             gp_wanted: set[int] = set()
@@ -206,14 +310,15 @@ class Monitor:
                     if ch_v[p].status is Status.UNKNOWN:
                         gp_wanted.add(p)
                         gp_v[p] = self.classify_gp(await self._gp_check(server, p, "fallback"))
-            elif self.gp and self.cfg.globalping.confirm_on_alert:
-                tentative = aggregate_ports({p: v.status for p, v in ch_v.items()})
+            if self.gp and self.cfg.globalping.confirm_on_alert:
+                # in fallback mode only the ports that check-host does see are left here
+                tentative = aggregate_ports({p: v.status for p, v in ch_v.items() if p not in gp_v})
                 alert = self._alert_state(server.name)
                 # while the countdown to an alert is running, every PARTIAL_RU is rechecked: Globalping may cancel it
                 awaiting_alert = tentative is Status.PARTIAL_RU and alert.bad_since is not None and not alert.active
                 unsettled = st.pending or awaiting_alert or (tentative is not Status.UNKNOWN and tentative is not st.state)
                 if unsettled:
-                    for p in server.ports:
+                    for p in [p for p in server.ports if p not in gp_v]:
                         prev = confirmed.get(p)
                         # a new problem seen by check-host, or a recovery check after a problem
                         if ch_v[p].status not in NOT_ALARM or (
@@ -241,7 +346,9 @@ class Monitor:
             )
             st = await self._observe(server, combined)
             self.last_round_at = self.clock()
-            return st
+        # last and without the lock: a hanging Telegram delays neither the checks nor the switch to Globalping
+        await self._send_ch_notices()
+        return st
 
     async def baseline(self, server: Server) -> ServerState | None:
         """Background Globalping run on the primary port."""
@@ -379,8 +486,16 @@ class Monitor:
         if self.gp and self.budget:
             budget_line = f"Globalping: {self.budget.spent()}/{self.budget.per_hour} тестов за последний час"
         return messages.daily_summary(
-            rows, self.cfg.tz, self.clock(), self.ch_down_since is None, budget_line, self._failures_line()
+            rows, self.cfg.tz, self.clock(), self.ch_down.since is None, budget_line, self._failures_line(),
+            checkhost_blind=self.ch_blind.since is not None, no_verdict_line=self._no_verdict_line(),
         )
+
+    def _no_verdict_line(self) -> str | None:
+        answers = self.store.checkhost_answers_since(self.clock() - 86400)
+        missing = sum(not known for _, _, known in answers)
+        if not missing or missing / len(answers) < SUMMARY_NO_VERDICT_SHARE:
+            return None
+        return f"Проверок check-host без вердикта за сутки: {missing} из {len(answers)} ({100 * missing / len(answers):.0f}%)"
 
     def _failures_line(self) -> str | None:
         counts = self.store.checkhost_failures_since(self.clock() - 86400)

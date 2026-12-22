@@ -383,6 +383,9 @@ def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
     down = store.get_meta("checkhost_down_since")
     if down:
         print(f"\ncheck-host недоступен с {fmt_ts(down, tz)}")
+    blind = store.get_meta("checkhost_blind_since")
+    if blind:
+        print(f"\ncheck-host отвечает, но данных нет, с {fmt_ts(blind, tz)}")
     store.close()
     return 0
 
