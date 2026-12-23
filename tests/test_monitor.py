@@ -169,6 +169,7 @@ async def test_partial_confirmed_by_globalping_alerts(env):
 
 async def test_partial_without_globalping_data_alerts(env):
     mon, ch, gp, notifier, clock, _ = env
+    mon.cfg.alert_min_networks = 1  # one check-host node: by default a single network is not enough (test_two_networks.py)
     ch.script, gp.script = ["partial_ru"], ["offline_reuse"]
     await rounds(mon, clock, 2)
     assert "Частичная недоступность из РФ" in notifier.sent[-1]

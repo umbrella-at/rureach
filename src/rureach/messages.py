@@ -46,6 +46,21 @@ def fmt_duration(sec: float | None) -> str:
     return f"{s} с"
 
 
+def networks_text(networks: list[str]) -> str:
+    """"AS64496, сеть неизвестна (ru9)": names from classifier.failed_networks."""
+    return ", ".join(f"сеть неизвестна ({n[1:]})" if n.startswith("?") else n for n in networks)
+
+
+def weak_note(networks: list[str]) -> str:
+    where = "одной сети" if len(networks) == 1 else f"{len(networks)} сетей"
+    return f"сбой только из {where}: {networks_text(networks)}"
+
+
+def weak_summary_line(parts: list[str], min_networks: int) -> str:
+    where = "только из одной сети" if min_networks == 2 else f"меньше чем из {min_networks} сетей"
+    return f"Сбои {where} за сутки, без тревоги: " + ", ".join(parts)
+
+
 def _sources_word(n: int) -> str:
     return "1 источником" if n == 1 else f"{n} источниками"
 
@@ -115,12 +130,18 @@ def _title(new: Status, server: Server, combined: Iterable[Combined]) -> list[st
     return [f"🟢 <b>Восстановлен</b>: {name}"]
 
 
-def transition_message(server: Server, t: Transition, ports: dict[int, Combined], tz: ZoneInfo) -> str:
+def transition_message(
+    server: Server, t: Transition, ports: dict[int, Combined], tz: ZoneInfo, still_failing: list[str] | None = None
+) -> str:
+    """still_failing: for recovery, networks that still do not connect but are too few for an alert."""
     lines = _title(t.new, server, ports.values())
     tags = f" · {escape(', '.join(server.tags))}" if server.tags else ""
     lines.append(f"<code>{escape(server.ip)}</code>{tags}")
     if t.is_recovery:
         lines.append(f"простой: {fmt_duration(t.downtime)} (было: {t.old})")
+        if still_failing:
+            what = "ещё не подключается одна сеть" if len(still_failing) == 1 else "ещё не подключаются сети"
+            lines.append(f"{what}: {escape(networks_text(still_failing))}")
     elif t.old is None:
         lines.append("обнаружено при запуске монитора")
     elif t.old is not Status.OK:
@@ -185,6 +206,7 @@ def daily_summary(
     failures_line: str | None = None,
     checkhost_blind: bool = False,
     no_verdict_line: str | None = None,
+    weak_line: str | None = None,
 ) -> str:
     """rows: {name, ip, state, since, last_success_at}."""
     head = f"📋 <b>Сводка</b> {datetime.fromtimestamp(now, tz).strftime('%d.%m.%Y %H:%M')}"
@@ -205,6 +227,8 @@ def daily_summary(
         lines.append(budget_line)
     if failures_line:
         lines.append(escape(failures_line))
+    if weak_line:
+        lines.append(escape(weak_line))
     lines.append("Монитор жив.")
     return truncate("\n".join(lines))
 

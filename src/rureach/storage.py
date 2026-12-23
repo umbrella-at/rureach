@@ -198,6 +198,28 @@ class Store:
         ).fetchall()
         return [(r["ts"], bool(r["answered"]), bool(r["known"])) for r in rows]
 
+    @staticmethod
+    def _networks(nodes_json: str) -> list[str] | None:
+        """None: written before 0.5.0, which did not record them."""
+        return json.loads(nodes_json).get("networks")
+
+    def last_failed_networks(self, server: str, port: int) -> list[str] | None:
+        """Failed Russian networks of the last combined result that had a verdict."""
+        row = self.db.execute(
+            "SELECT nodes_json FROM checks WHERE server=? AND source='combined' AND port=? AND verdict != 'UNKNOWN'"
+            " ORDER BY ts DESC, id DESC LIMIT 1",
+            (server, port),
+        ).fetchone()
+        return self._networks(row["nodes_json"]) if row else None
+
+    def combined_since(self, since: float) -> list[tuple[str, float, int, Status, list[str] | None]]:
+        """(server, ts, port, class, failed networks); all ports of one check have the same ts."""
+        rows = self.db.execute(
+            "SELECT server, ts, port, verdict, nodes_json FROM checks WHERE source='combined' AND ts >= ? ORDER BY ts, id",
+            (since,),
+        ).fetchall()
+        return [(r["server"], r["ts"], r["port"], Status(r["verdict"]), self._networks(r["nodes_json"])) for r in rows]
+
     # --- meta ---
     def get_meta(self, key: str, default: Any = None) -> Any:
         row = self.db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()

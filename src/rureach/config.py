@@ -68,7 +68,8 @@ class GlobalpingConfig:
         default_factory=lambda: {"baseline": 0.5, "fallback": 0.85, "confirm": 1.0}
     )
     ru_probes: int = 3
-    # How many of them are from home/mobile networks (tag eyeball-network): without this Globalping almost always
+    # How many of them have the tag eyeball-network (home and mobile networks, but about a third of the results
+    # with it came from hosting providers, December 2026): without this Globalping almost always
     # returns the same data centers (Timeweb, Yandex.Cloud, Selectel), while TSPU filters subscriber
     # networks the hardest. The remaining Russian probes are taken from data centers.
     ru_eyeball_probes: int = 2
@@ -117,6 +118,8 @@ class Config:
     confirm_count: int = 2
     alert_raise_minutes: float = 20
     alert_clear_minutes: float = 30
+    # PARTIAL_RU raises an alert only if nodes from this many networks (ASN) failed; 1 - any PARTIAL_RU does
+    alert_min_networks: int = 2
     ru_nodes: str | list[str] = "auto"
     # check-host control countries (Globalping has its own globalping.control_countries); no FI node in December 2026
     control_nodes: list[str] = field(default_factory=lambda: ["de", "nl"])
@@ -293,6 +296,9 @@ def load_config(path: str | Path, env_file: str | Path | None = ".env", env_over
         raise ConfigError("confirm_count >= 1")
     if cfg.alert_raise_minutes < 0 or cfg.alert_clear_minutes < 0:
         raise ConfigError("alert_raise_minutes и alert_clear_minutes >= 0")
+    n = cfg.alert_min_networks
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ConfigError(f"alert_min_networks: целое число от 1, получено {n!r}")
     cfg.telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN") or None
     cfg.telegram_chat_id = os.environ.get("TELEGRAM_CHAT_ID") or None
     cfg.heartbeat_url = os.environ.get("HEARTBEAT_URL") or cfg.heartbeat_url

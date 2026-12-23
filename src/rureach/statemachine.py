@@ -5,6 +5,10 @@ UNKNOWN neither confirms nor resets the candidate: it means missing data.
 
 The alert is separate from the state: it is raised after a continuous non-OK period
 and cleared after a continuous OK period. UNKNOWN does not affect these periods.
+
+A weak PARTIAL_RU (classifier.is_weak: failures from too few networks) is not a reason for an alert,
+so the alert treats it as OK: it raises nothing, stops the countdown to an alert and lets an active alert clear.
+Otherwise one network that stays closed would keep the alert active, and the next real outage would come unannounced.
 """
 from __future__ import annotations
 
@@ -93,10 +97,12 @@ class AlertState:
 
 
 def observe_alert(
-    st: AlertState, observed: Status, now: float, raise_seconds: float, clear_seconds: float
+    st: AlertState, observed: Status, now: float, raise_seconds: float, clear_seconds: float, weak: bool = False
 ) -> tuple[AlertState, Transition | None]:
     if observed is Status.UNKNOWN:
         return st, None
+    if weak:
+        observed = Status.OK
 
     if observed is Status.OK:
         if not st.active:

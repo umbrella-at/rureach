@@ -16,10 +16,10 @@ import sys
 
 from . import __version__
 from .budget import Budget
-from .classifier import Verdict, combine
+from .classifier import Combined, Verdict, combine, is_weak, weak_networks
 from .config import Config, ConfigError, PortCheck, Server, load_config
 from .guard import Refused, acquire_monitor_lock, check_database_owner, release_monitor_lock
-from .messages import SOURCE_TITLE, fmt_ts
+from .messages import SOURCE_TITLE, fmt_ts, weak_note
 from .models import Status
 from .monitor import Monitor
 from .notify import Notifier, StdoutNotifier, TelegramNotifier
@@ -216,7 +216,7 @@ async def cmd_check(cfg: Config, args: argparse.Namespace) -> int:
     if args.port:
         server = Server(server.name, server.ip, [PortCheck(p) for p in args.port], server.tags)
     source = args.source or "checkhost"
-    statuses: list[Status] = []
+    results: list[Combined] = []
     store = open_store(cfg.database)
     ch, gp, budget = make_sources(cfg, store)
     mon = Monitor(cfg, store, StdoutNotifier(), ch, gp, budget)
@@ -237,15 +237,16 @@ async def cmd_check(cfg: Config, args: argparse.Namespace) -> int:
                 _print_verdict(v, port)
                 print()
             c = combine(verdicts)
-            statuses.append(c.status)
+            results.append(c)
             if len(verdicts) > 1:
                 print(f"==> {fmt_target(server.ip, port)} сведённо: {c.status} ({c.reason})\n")
+        _print_weak(server.name, results, cfg)
     finally:
         await ch.aclose()
         if gp:
             await gp.aclose()
         store.close()
-    return exit_code(statuses)
+    return exit_code([c.status for c in results])
 
 
 async def cmd_quick_check(cfg: Config, targets: list[tuple[str, int]], source: str) -> int:
@@ -255,6 +256,7 @@ async def cmd_quick_check(cfg: Config, targets: list[tuple[str, int]], source: s
     mon = Monitor(cfg, store, StdoutNotifier(), ch, gp, budget)
     use_ch = source in ("checkhost", "all")
     rows: list[tuple[str, list[Verdict], Status]] = []
+    by_ip: dict[str, list[Combined]] = {}  # the ports of one address are one server
     try:
         if use_ch and any(":" not in ip for ip, _ in targets):  # check-host checks IPv4 only
             await mon.refresh_nodes()
@@ -271,6 +273,9 @@ async def cmd_quick_check(cfg: Config, targets: list[tuple[str, int]], source: s
             target = fmt_target(ip, port)
             print(f"{target:<{width}} {str(combined.status):<11} {_once_details(verdicts)}", flush=True)
             rows.append((target, verdicts, combined.status))
+            by_ip.setdefault(ip, []).append(combined)
+        for ip, results in by_ip.items():
+            _print_weak(ip, results, cfg)
         links = [(t, v.source, v.result.link) for t, verdicts, _ in rows for v in verdicts if v.result and v.result.link]
         if links:
             print("\nссылки на отчёты и замеры:")
@@ -319,6 +324,13 @@ def fmt_target(ip: str, port: int) -> str:
     return f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
 
 
+def _print_weak(name: str, results: list[Combined], cfg: Config) -> None:
+    """The note under the rows of a server whose PARTIAL_RU raises no alert in the monitor."""
+    networks = weak_networks([c.status for c in results], [n for c in results for n in c.failed_networks], cfg.alert_min_networks)
+    if networks:
+        print(f"  {name}: {weak_note(networks)}", flush=True)
+
+
 def _once_details(verdicts: list[Verdict]) -> str:
     return "; ".join(f"{SOURCE_TITLE.get(v.source, v.source)} {v.status} ({v.reason})" for v in verdicts)
 
@@ -342,6 +354,7 @@ async def cmd_once(cfg: Config, args: argparse.Namespace) -> int:
         addr_w = max([22, *(len(fmt_target(s.ip, p)) for s in cfg.servers for p in s.ports)])
         print(f"{'сервер':<{name_w}} {'адрес':<{addr_w}} {'класс':<11} источники", flush=True)
         for server in cfg.servers:
+            results: list[Combined] = []
             for port in server.ports:
                 verdicts = [mon.classify_ch(await ch.check(server.ip, port))]
                 if gp is not None:
@@ -350,7 +363,9 @@ async def cmd_once(cfg: Config, args: argparse.Namespace) -> int:
                 combined = combine(verdicts)
                 target = fmt_target(server.ip, port)
                 print(f"{server.name:<{name_w}} {target:<{addr_w}} {str(combined.status):<11} {_once_details(verdicts)}", flush=True)
+                results.append(combined)
                 pairs += 1
+            _print_weak(server.name, results, cfg)
         tail = f", тестов Globalping списано: {budget.spent()}" if gp is not None else ", Globalping выключен в конфиге"
         print(f"\nпроверено пар сервер+порт: {pairs}{tail}")
     finally:
@@ -376,6 +391,11 @@ def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
         gp_row = store.last_check(s.name, "globalping")
         gp_txt = f"{gp_row['verdict']} {fmt_ts(gp_row['ts'], tz)}" if gp_row else "-"
         ports_txt = " ".join(f"{p}:{ports[p]}" for p in s.ports if p in ports)
+        if st.state is Status.PARTIAL_RU:
+            recorded = [store.last_failed_networks(s.name, p) for p in s.ports]
+            found = sorted({n for r in recorded for n in r or []})
+            if None not in recorded and found and is_weak(st.state, found, cfg.alert_min_networks):
+                ports_txt += f"  {weak_note(found)}"
         print(
             f"{s.name:<{name_w}} {s.ip:<{ip_w}} {str(st.state or '-'):<11} {fmt_ts(st.since, tz):<12} {cand:<15} "
             f"{fmt_ts(st.last_success_at, tz):<15} {gp_txt:<28} {ports_txt}"

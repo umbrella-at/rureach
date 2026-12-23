@@ -7,6 +7,7 @@ max_quick_retries: 3
 confirm_count: 2              # equal results in a row needed to change the state
 alert_raise_minutes: 20       # alert: this many minutes in a row not OK
 alert_clear_minutes: 30       # all clear: this many minutes in a row OK
+alert_min_networks: 2         # PARTIAL_RU alerts only when nodes of this many networks (ASN) fail; 1 = any PARTIAL_RU
 daily_summary_time: "10:00 Europe/Moscow"   # daily summary (also a sign that the monitor is alive)
 history_days: 30
 heartbeat_interval_minutes: 5 # used only if HEARTBEAT_URL is set in .env
@@ -38,7 +39,7 @@ globalping:
     fallback: 0.85
     confirm: 1.0              # confirmations stop last
   ru_probes: 3
-  ru_eyeball_probes: 2        # of them from home and mobile networks (the rest from datacenters)
+  ru_eyeball_probes: 2        # of them with the tag eyeball-network: mostly home and mobile networks (the rest from datacenters)
   control_countries: [DE, NL]
   packets: 3
   min_ru_probes: 2            # fewer than 2 RU probes left after excluding offline/failed -> UNKNOWN

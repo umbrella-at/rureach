@@ -10,7 +10,16 @@ from datetime import UTC, datetime, timedelta
 
 from . import messages
 from .budget import Budget
-from .classifier import Combined, Verdict, aggregate_ports, classify_source, combine
+from .classifier import (
+    Combined,
+    Verdict,
+    aggregate_ports,
+    classify_source,
+    combine,
+    failed_networks,
+    is_weak,
+    weak_networks,
+)
 from .config import Config, Server
 from .models import SourceResult, Status
 from .notify import Notifier
@@ -170,16 +179,20 @@ class Monitor:
             ts=self.clock(),
         )
 
-    def _record_combined(self, server: Server, port: int, c: Combined) -> None:
+    def _record_combined(self, server: Server, port: int, c: Combined, ts: float) -> None:
         self.store.add_check(
             server=server.name,
             ip=server.ip,
             port=port,
             source="combined",
-            nodes={"sources": {v.source: str(v.status) for v in c.verdicts}, "confirmations": c.confirmations},
+            nodes={
+                "sources": {v.source: str(v.status) for v in c.verdicts},
+                "confirmations": c.confirmations,
+                "networks": c.failed_networks,
+            },
             verdict=c.status,
             reason=c.reason,
-            ts=self.clock(),
+            ts=ts,
         )
 
     def _confirmed_ports(self, name: str) -> dict[int, Status]:
@@ -314,9 +327,13 @@ class Monitor:
                 # in fallback mode only the ports that check-host does see are left here
                 tentative = aggregate_ports({p: v.status for p, v in ch_v.items() if p not in gp_v})
                 alert = self._alert_state(server.name)
-                # while the countdown to an alert is running, every PARTIAL_RU is rechecked: Globalping may cancel it
-                awaiting_alert = tentative is Status.PARTIAL_RU and alert.bad_since is not None and not alert.active
-                unsettled = st.pending or awaiting_alert or (tentative is not Status.UNKNOWN and tentative is not st.state)
+                # Until an alert is raised every PARTIAL_RU is rechecked: Globalping may cancel it or show one more network.
+                # A PARTIAL_RU that check-host alone sees from too few networks is rechecked during an alert as well:
+                # it would let the alert clear while a network only Globalping can see is still closed.
+                recheck = tentative is Status.PARTIAL_RU and (
+                    not alert.active or is_weak(tentative, failed_networks(ch_v.values()), self.cfg.alert_min_networks)
+                )
+                unsettled = st.pending or recheck or (tentative is not Status.UNKNOWN and tentative is not st.state)
                 if unsettled:
                     for p in [p for p in server.ports if p not in gp_v]:
                         prev = confirmed.get(p)
@@ -331,6 +348,7 @@ class Monitor:
                 self._record(server, v)
 
             combined: dict[int, Combined] = {}
+            checked_at = self.clock()  # the same for all ports: the records of one check can be put together again
             for p in server.ports:
                 c = combine([ch_v[p]] + ([gp_v[p]] if p in gp_v else []))
                 gp_missing = p in gp_wanted and gp_v[p].status is Status.UNKNOWN
@@ -338,7 +356,7 @@ class Monitor:
                     # SPLIT_RU is only visible when Globalping takes part: without it, OK does not count as recovery
                     c = Combined(Status.UNKNOWN, c.verdicts, reason="нужен Globalping для проверки восстановления")
                 combined[p] = c
-                self._record_combined(server, p, c)
+                self._record_combined(server, p, c, checked_at)
             log.info(
                 "%s [%s] %s", server.name, reason,
                 " ".join(f"{p}:{c.status}" + ("" if len(c.verdicts) < 2 else f"({'/'.join(str(v.status) for v in c.verdicts)})")
@@ -367,12 +385,25 @@ class Monitor:
             if last and self.clock() - last[0] <= self.cfg.interval_minutes * 60 * 1.5:
                 verdicts.insert(0, self.classify_ch(last[1]))
             c = combine(verdicts)
-            self._record_combined(server, port, c)
+            self._record_combined(server, port, c, self.clock())
             log.info("%s [baseline] %s:%s (%s)", server.name, port, c.status, "/".join(str(v.status) for v in verdicts))
             st = await self._observe(server, {port: c})
         if st.pending:
             self.wake[server.name].set()  # quick recheck in the server loop
         return st
+
+    def _failed_networks(self, server: Server, ports: dict[int, Combined]) -> set[str] | None:
+        """Failed Russian networks behind the server class; None if some port has no record of them.
+
+        A background run checks one port: the class of the others is the saved one, and so are their networks.
+        """
+        out: set[str] = set()
+        for p in server.ports:
+            found = ports[p].failed_networks if p in ports else self.store.last_failed_networks(server.name, p)
+            if found is None:
+                return None
+            out.update(found)
+        return out
 
     async def _observe(self, server: Server, ports: dict[int, Combined]) -> ServerState:
         now = self.clock()
@@ -392,20 +423,26 @@ class Monitor:
         if tr:
             log.warning("%s: %s -> %s", server.name, tr.old, tr.new)
             self.store.set_meta(f"confirmed_ports:{server.name}", {str(p): s.value for p, s in keep.items()})
+        networks = self._failed_networks(server, ports)
+        weak = is_weak(observed, networks, self.cfg.alert_min_networks)
         alert, event = observe_alert(
             self._alert_state(server.name),
             observed,
             now,
             self.cfg.alert_raise_minutes * 60,
             self.cfg.alert_clear_minutes * 60,
+            weak,
         )
+        if weak:
+            log.info("%s: %s, тревоги нет", server.name, messages.weak_note(sorted(networks)))
         if event:
             log.warning("%s: уведомление %s -> %s", server.name, event.old, event.new)
             detail = {
                 p: self.port_combined[server.name].get(p) or Combined(statuses[p], [])
                 for p in server.ports
             }
-            if not await self.notifier.send(messages.transition_message(server, event, detail, self.cfg.tz)):
+            still_failing = sorted(networks) if weak else []
+            if not await self.notifier.send(messages.transition_message(server, event, detail, self.cfg.tz, still_failing)):
                 return new_st  # do not save the alert state: the next check will send again
         self._save_alert_state(server.name, alert)
         return new_st
@@ -488,7 +525,28 @@ class Monitor:
         return messages.daily_summary(
             rows, self.cfg.tz, self.clock(), self.ch_down.since is None, budget_line, self._failures_line(),
             checkhost_blind=self.ch_blind.since is not None, no_verdict_line=self._no_verdict_line(),
+            weak_line=self._weak_line(),
         )
+
+    def _weak_line(self) -> str | None:
+        """Checks of the last day that raise no alert because too few networks failed. Such an outage can be real."""
+        checks: dict[str, dict[float, list[tuple[Status, list[str] | None]]]] = {}
+        for server, ts, _, status, networks in self.store.combined_since(self.clock() - 86400):
+            if status is not Status.UNKNOWN:
+                checks.setdefault(server, {}).setdefault(ts, []).append((status, networks))
+        parts = []
+        for s in self.cfg.servers:
+            weak, total, seen = 0, 0, set()
+            for ports in checks.get(s.name, {}).values():
+                if any(n is None for _, n in ports):  # recorded before 0.5.0
+                    continue
+                found = weak_networks([st for st, _ in ports], [x for _, n in ports for x in n or []], self.cfg.alert_min_networks)
+                total += 1
+                weak += bool(found)
+                seen.update(found)
+            if weak:
+                parts.append(f"{s.name} {weak}/{total} ({messages.networks_text(sorted(seen))})")
+        return messages.weak_summary_line(parts, self.cfg.alert_min_networks) if parts else None
 
     def _no_verdict_line(self) -> str | None:
         answers = self.store.checkhost_answers_since(self.clock() - 86400)

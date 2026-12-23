@@ -16,6 +16,8 @@ of them reported a real connection error, the result is UNKNOWN.
 """
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from .models import SEVERITY, NodeResult, SourceResult, Status
@@ -79,6 +81,45 @@ def classify_source(result: SourceResult, min_ru: int = 1, min_control: int = 1)
     return v
 
 
+def _network(node: NodeResult, v: Verdict) -> str:
+    """The ASN of a node. A node without a known ASN is a network of its own, so that no alert is lost.
+
+    Globalping probe ids are only unique within one measurement, hence the port.
+    """
+    m = re.fullmatch(r"\s*(?:AS)?(\d+)\s*", node.asn or "", re.IGNORECASE)
+    if m and int(m.group(1)):
+        return f"AS{int(m.group(1))}"
+    if v.source == "globalping" and v.result:
+        return f"?{node.node_id.split(':')[0]}@{v.result.port}"
+    return f"?{node.node_id.split('.')[0]}"
+
+
+def failed_networks(verdicts: Iterable[Verdict]) -> list[str]:
+    """Networks of the Russian nodes and probes that failed: "AS64496", or "?ru9" when the ASN is not known.
+
+    Everything the verdict counts as a failure counts here, a silent check-host node too.
+    As in combine, a source without a verdict takes no part.
+    """
+    return sorted({_network(n, v) for v in verdicts if v.status is not Status.UNKNOWN for n in v.ru_fail})
+
+
+def is_weak(observed: Status, networks: Iterable[str] | None, min_networks: int) -> bool:
+    """A weak PARTIAL_RU: nodes of fewer than min_networks networks failed. It raises no alert.
+
+    networks=None: they are not known (a record made before 0.5.0), so the alert must not be held back.
+    """
+    return observed is Status.PARTIAL_RU and networks is not None and len(set(networks)) < min_networks
+
+
+def weak_networks(statuses: Iterable[Status], networks: Iterable[str], min_networks: int) -> list[str]:
+    """For showing the result of one check of a server: its failed networks if the check is a weak PARTIAL_RU, else [].
+
+    Ports without data are left out: the class next to the note is that of the ports that have it.
+    """
+    found = sorted(set(networks))
+    return found if is_weak(worst([s for s in statuses if s is not Status.UNKNOWN]), found, min_networks) else []
+
+
 @dataclass
 class Combined:
     status: Status
@@ -89,6 +130,10 @@ class Combined:
 
     def verdict(self, source: str) -> Verdict | None:
         return next((v for v in self.verdicts if v.source == source), None)
+
+    @property
+    def failed_networks(self) -> list[str]:
+        return failed_networks(self.verdicts)
 
 
 def combine(verdicts: list[Verdict]) -> Combined:
