@@ -1,6 +1,6 @@
 [project]
 name = "rureach"
-version = "0.4.3"
+version = "0.5.0"
 description = "Monitor whether your servers (IP:port) are reachable from Russia via check-host.net and Globalping, with Telegram alerts."
 readme = "README.md"
 license = "MIT"
