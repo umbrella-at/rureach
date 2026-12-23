@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>rureach: alert and all-clear</title>
+<style>
+body { margin: 0; padding: 14px; width: 440px; box-sizing: border-box; background: #e9edf1; color: #16191d;
+  font: 14.5px/1.42 -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
+.message { background: #fff; border-radius: 12px; padding: 11px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.message + .message { margin-top: 10px; }
+code { font: 13px ui-monospace, Menlo, Consolas, monospace; }
+a { color: #1f6fb5; text-decoration: none; }
+</style>
+<div class="message">🔴 <b>Блокировка из РФ</b>: fra-1
+подтверждено 2 источниками
+<code>203.0.113.10</code> · web, de
+с 25.09 17:42
+
+<b>Порты:</b>
+🔴 443/tcp: BLOCKED_RU (check-host: BLOCKED_RU, Globalping: BLOCKED_RU)
+
+<b>check-host</b> (443/tcp): BLOCKED_RU
+  ✗ ru1 · Moscow · AS64496: Connection timed out
+  ✗ ru2 · Moscow · AS64497: Connection timed out
+  ✗ ru3 · Saint Petersburg · AS64498: Connection timed out
+  ✓ [DE] de1 · Nuremberg · AS64510: 21 мс
+  🔗 <a href="https://report.invalid/checkhost/fra-1">отчёт</a>
+
+<b>Globalping</b> (443/tcp): BLOCKED_RU
+  ✗ Moscow · Example Home · AS64499: нет ответа (0/3)
+  ✗ Kazan · Example Mobile · AS64500: нет ответа (0/3)
+  ✗ Moscow · Example Cloud · AS64501: нет ответа (0/3)
+  ✓ [DE] Falkenstein · Example Hosting · AS64511: 7.8 мс
+  🔗 <a href="https://report.invalid/globalping/fra-1">замер</a></div>
+<div class="message">🟢 <b>Восстановлен</b>: fra-1
+<code>203.0.113.10</code> · web, de
+простой: 3 ч 12 мин (было: BLOCKED_RU)
+с 25.09 20:54
+
+<b>Порты:</b>
+🟢 443/tcp: OK (check-host: OK, Globalping: OK)</div>
+</html>

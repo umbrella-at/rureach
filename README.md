@@ -6,28 +6,89 @@
 
 English · [Русский](https://github.com/umbrella-at/rureach/blob/main/README.ru.md)
 
-Checks whether servers are reachable from Russia and sends alerts to Telegram. It tells three cases apart:
+Shows whether your server is blocked from Russia or simply down, and sends an alert to Telegram.
 
-- **blocking by TSPU**: no connection from Russia, connections from other countries work;
-- **blocking in some networks**: some Russian networks connect, others do not;
-- **outage**: no connection from anywhere.
+Check right now, without installing anything (needs [uv](https://docs.astral.sh/uv/)):
 
-TSPU is the traffic filtering equipment installed in the networks of Russian operators.
+```sh
+uvx rureach@latest check 203.0.113.10:443
+```
+
+Put the IP and port of your server there. It usually takes less than a minute. The answer (address, class, sources; РФ is Russia, контрольные are control nodes in other countries):
+
+```
+адрес                  класс       источники
+203.0.113.10:443       BLOCKED_RU  check-host BLOCKED_RU (РФ 0/5, контрольные 2/2); Globalping BLOCKED_RU (РФ 0/3, контрольные 2/2)
+```
+
+<img src="https://raw.githubusercontent.com/umbrella-at/rureach/main/docs/alert.png" width="400" alt="Two rureach messages in Telegram, in Russian: fra-1 is blocked from Russia, with the result of every node, and fra-1 has recovered after 3 h 12 min">
+
+*An alert and its all-clear. The server, addresses and networks in the picture are made up.*
+
+Messages are in Russian. The first says: "Blocked from Russia: fra-1, confirmed by 2 sources, since 25.09 17:42", then the ports, then every node of check-host and Globalping with its city and network: ✗ did not connect ("Connection timed out", "no answer (0/3)"), ✓ connected, and links to the report and the measurement. The second: "Recovered: fra-1, downtime 3 h 12 min (was BLOCKED_RU), since 25.09 20:54".
+
+| class | what it means |
+|---|---|
+| `OK` | connects from Russia |
+| `BLOCKED_RU` | no node in Russia connects, nodes in other countries do: this is what blocking looks like |
+| `SPLIT_RU` | blocked in some Russian networks |
+| `PARTIAL_RU` | some nodes in Russia did not connect |
+| `DOWN` | nothing connects from anywhere: the server is down or the port is closed |
+| `UNKNOWN` | not enough data, repeat later |
+
+**What rureach does not see.** It checks only that a TCP connection can be established. If the connection opens and the data then stalls, the verdict is `OK`. The project does not get around blocking, it only shows reachability.
+
+The address goes to check-host.net and Globalping, where anyone with the link can open the results: [Privacy](https://github.com/umbrella-at/rureach#privacy).
+
+## Contents
+
+- [How it works](https://github.com/umbrella-at/rureach#how-it-works)
+- [How it differs from Uptime Kuma](https://github.com/umbrella-at/rureach#how-it-differs-from-uptime-kuma)
+- [Quick check](https://github.com/umbrella-at/rureach#quick-check)
+- [State classes](https://github.com/umbrella-at/rureach#state-classes)
+- [Sources and their limits](https://github.com/umbrella-at/rureach#sources-and-their-limits)
+- [Privacy](https://github.com/umbrella-at/rureach#privacy)
+- [Try it: one pass without Telegram](https://github.com/umbrella-at/rureach#try-it-one-pass-without-telegram)
+- [Server: systemd service](https://github.com/umbrella-at/rureach#server-systemd-service)
+- [Telegram bot and chat id](https://github.com/umbrella-at/rureach#telegram-bot-and-chat-id)
+- [Configuration](https://github.com/umbrella-at/rureach#configuration)
+- [CLI](https://github.com/umbrella-at/rureach#cli)
+- [What the monitor does not do](https://github.com/umbrella-at/rureach#what-the-monitor-does-not-do)
+- [Development](https://github.com/umbrella-at/rureach#development)
+
+## How it works
+
+The monitor runs as a long-lived systemd service on a server outside Russia. A check is a TCP connection to `ip:port` from nodes in Russia and from control nodes in other countries. The nodes belong to two public services:
+
+| source | nodes | key |
+|---|---|---|
+| [check-host.net](https://check-host.net) | every check-host node in Russia (5 in December 2026, in Moscow and Saint Petersburg) and one control node per country from `control_nodes` (default DE, NL) | not needed |
+| [Globalping](https://globalping.io) | about 180 probes in Russia, 30 of them with the home-network tag `eyeball-network` (December 2026). A check takes 2 with this tag and 1 datacenter probe in Russia, and 1 probe each in DE and NL | optional token |
+
+The tag `eyeball-network` does not guarantee a home network: over 34 days of my measurements about a third of the results with it came from networks of hosting providers.
+
+There is no own agent inside Russia: only check-host.net and Globalping. Filtering in operator networks is done by TSPU equipment, but rureach does not determine the cause: it only sees where a connection is possible from and where it is not.
+
+Stack: Python 3.11+, httpx (async), SQLite, YAML config, secrets in `.env`. Telegram is used only through the Bot API `sendMessage`. Telegram messages and the CLI output are in Russian.
+
+## How it differs from Uptime Kuma
+
+[Uptime Kuma](https://github.com/louislam/uptime-kuma) is general monitoring. It has what rureach does not: a [web interface](https://github.com/louislam/uptime-kuma/blob/2.5.13/README.md#L27), [HTTP and DNS checks](https://github.com/louislam/uptime-kuma/blob/2.5.13/src/pages/EditMonitor.vue#L40-L44), [more than a hundred notification channels](https://github.com/louislam/uptime-kuma/tree/2.5.13/server/notification-providers), [status pages](https://github.com/louislam/uptime-kuma/blob/2.5.13/server/routers/status-page-router.js#L16).
+
+It can check from Russia too, with its Globalping monitor: a [TCP ping with a port](https://github.com/louislam/uptime-kuma/blob/2.5.13/server/monitor-types/globalping.js#L69-L83). But this monitor takes [one probe per check](https://github.com/louislam/uptime-kuma/blob/2.5.13/server/monitor-types/globalping.js#L73) and [one location](https://github.com/louislam/uptime-kuma/blob/2.5.13/src/pages/EditMonitor.vue#L4222-L4228). When that probe does not connect, [the check has failed](https://github.com/louislam/uptime-kuma/blob/2.5.13/server/monitor-types/globalping.js#L118-L124). [Retries](https://github.com/louislam/uptime-kuma/blob/2.5.13/server/model/monitor.js#L954-L956) can be set, but a retry uses one probe as well. So by itself it does not tell "blocked in Russia" from "down": that takes several nodes in Russia compared with control nodes abroad, which is what rureach does.
+
+For general monitoring take Uptime Kuma. rureach answers one question, whether the server is reachable from Russia, and the two can run side by side. Checked against Uptime Kuma 2.5.13, the latest stable release in December 2026.
 
 ## Quick check
 
-One line, without installation, config, database, Telegram or root (needs [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/)):
+Without installation, config, database, Telegram or root, with [uv](https://docs.astral.sh/uv/) or [pipx](https://pipx.pypa.io/):
 
 ```sh
-uvx rureach check 203.0.113.10:443
+uvx rureach@latest check 203.0.113.10:443
 pipx run rureach check 203.0.113.10:443
 ```
 
-The address goes to check-host.net and Globalping, see [Privacy](https://github.com/umbrella-at/rureach#privacy).
-
-Put the IP and port of your server instead of `203.0.113.10:443`. Up to 10 targets at a time, as `IPv4:port` or `[IPv6]:port`. Host names are refused: rureach does not query DNS. The verdict is the monitor's: check-host nodes in Russia and control nodes in DE and NL, Globalping probes in Russia, DE and NL (5 tests per target). `GLOBALPING_TOKEN` is taken from the environment if it is set, otherwise Globalping is used without a token (250 tests per hour per IP address). A file with the token is read only when it is named explicitly: `rureach --env FILE check 203.0.113.10:443`, and then its token wins over the environment; `RUREACH_ENV` and the default `.env` are not read, so a quick check through the server wrapper does not spend the monitor's token. The command reads no `config.yaml` and writes nothing to disk.
-
-IPv6: check-host does not check TCP over IPv6, so an `[IPv6]:port` target is checked by Globalping alone, where IPv6 support is experimental. If Globalping has no probes with IPv6 in Russia, the result is `UNKNOWN` and the exit code 3.
+Up to 10 targets at a time, as `IPv4:port` or `[IPv6]:port`. Host names are refused: rureach does not query DNS. The verdict is the monitor's: check-host nodes in Russia and control nodes in DE and NL, Globalping probes in Russia, DE and NL (5 tests per target). The command reads no `config.yaml` and writes nothing to disk.
 
 ```
 адрес                  класс       источники
@@ -47,30 +108,9 @@ IPv6: check-host does not check TCP over IPv6, so an `[IPv6]:port` target is che
 | 2 | wrong arguments: not an IP address, no port, a port outside 1-65535, more than 10 targets |
 | 3 | at least one `UNKNOWN` and none of the classes of code 1: the sources gave no data (usually a rate limit), repeat later |
 
-The classes are explained in [State classes](https://github.com/umbrella-at/rureach#state-classes).
+Token: `GLOBALPING_TOKEN` is taken from the environment if it is set, otherwise Globalping is used without a token (250 tests per hour per IP address). A file with the token is read only when it is named explicitly: `rureach --env FILE check 203.0.113.10:443`, and then its token wins over the environment; `RUREACH_ENV` and the default `.env` are not read, so a quick check through the server wrapper does not spend the monitor's token.
 
-The monitor runs as a long-lived systemd service on a server outside Russia. A check is a TCP connection to `ip:port` from nodes in Russia and from control nodes in other countries. The nodes belong to two public services:
-
-| source | nodes | key |
-|---|---|---|
-| [check-host.net](https://check-host.net) | every check-host node in Russia (5 in December 2026, in Moscow and Saint Petersburg) and one control node per country from `control_nodes` (default DE, NL) | not needed |
-| [Globalping](https://globalping.io) | about 170 probes in Russia, including home networks of Rostelecom, MTS, ER-Telecom and Beeline. A check takes 2 home-network probes and 1 datacenter probe in Russia, and 1 probe each in DE and NL | optional token |
-
-There is no own agent inside Russia: only check-host.net and Globalping.
-
-Stack: Python 3.11+, httpx (async), SQLite, YAML config, secrets in `.env`. Telegram is used only through the Bot API `sendMessage`. Telegram messages and the CLI output are in Russian.
-
-- [Quick check](https://github.com/umbrella-at/rureach#quick-check)
-- [State classes](https://github.com/umbrella-at/rureach#state-classes)
-- [Sources and their limits](https://github.com/umbrella-at/rureach#sources-and-their-limits)
-- [Privacy](https://github.com/umbrella-at/rureach#privacy)
-- [Try it: one pass without Telegram](https://github.com/umbrella-at/rureach#try-it-one-pass-without-telegram)
-- [Server: systemd service](https://github.com/umbrella-at/rureach#server-systemd-service)
-- [Telegram bot and chat id](https://github.com/umbrella-at/rureach#telegram-bot-and-chat-id)
-- [Configuration](https://github.com/umbrella-at/rureach#configuration)
-- [CLI](https://github.com/umbrella-at/rureach#cli)
-- [What the monitor does not do](https://github.com/umbrella-at/rureach#what-the-monitor-does-not-do)
-- [Development](https://github.com/umbrella-at/rureach#development)
+IPv6: check-host does not check TCP over IPv6, so an `[IPv6]:port` target is checked by Globalping alone, where IPv6 support is experimental. If Globalping has no probes with IPv6 in Russia, the result is `UNKNOWN` and the exit code 3.
 
 ## State classes
 
@@ -115,44 +155,14 @@ How node results are read:
 
 - The state changes only after the new value came `confirm_count` times in a row (2 by default). `UNKNOWN` neither confirms a candidate nor resets it.
 - The first non-OK result does not wait for the next interval: a re-check follows in 60 s, at most `max_quick_retries` times.
-- One alert comes after `alert_raise_minutes` minutes in a row not `OK` (20 by default), and the all-clear with the downtime after `alert_clear_minutes` minutes in a row `OK` (30 by default). Changes between `PARTIAL_RU`, `SPLIT_RU` and `BLOCKED_RU` during an active alert send nothing. The timers live in the database and survive a restart.
+- One alert comes after `alert_raise_minutes` minutes in a row not `OK` (20 by default), and the all-clear with the downtime after `alert_clear_minutes` minutes in a row `OK` (30 by default). `PARTIAL_RU` also needs failures from two networks, see the next item. Changes between `PARTIAL_RU`, `SPLIT_RU` and `BLOCKED_RU` during an active alert send nothing. The timers live in the database and survive a restart.
+- `PARTIAL_RU` raises an alert only if nodes of two different networks (ASN) did not connect in one check. Every failed node and probe in Russia counts, from both sources and on all ports of the server; a node without a known ASN is a network of its own. A failure from one network stops the countdown to an alert and does not hold back the all-clear, which then names the network that still does not connect. Such an outage can be real, at a single operator for example, so it stays visible: the class remains `PARTIAL_RU`, `status`, `--once` and `check` add "сбой только из одной сети: AS64496" (failure from one network only), and the daily summary counts such checks. `BLOCKED_RU`, `SPLIT_RU` and `DOWN` are not affected. The setting is `alert_min_networks`, 2 by default; 1 brings back the behaviour before 0.5.0, when any `PARTIAL_RU` raised an alert.
 - If Telegram did not accept a message, it is not marked as sent and the next check sends it again. This covers the server alerts and the messages about check-host. If check-host is back before the message about its failure got through, neither that message nor the all-clear is sent.
 - If check-host is unavailable for more than 30 minutes, one message is sent, and one more when it is back.
 - If check-host answers but gives almost no verdicts (see [check-host.net](https://github.com/umbrella-at/rureach#check-hostnet)), there is a separate message, "check-host.net отвечает, но данных нет", and one more when the data is back.
 - A daily summary at `daily_summary_time` also shows that the monitor is alive. It counts the check-host checks with a problem per server over the day, and the checks without a verdict if they are 5% or more.
 
-Example alert (messages are sent with `parse_mode=HTML`, shown here without markup):
-
-```
-🔴 Блокировка из РФ: fra-1
-подтверждено 2 источниками
-203.0.113.10 · web, de
-с 25.09 17:42
-
-Порты:
-🔴 443/tcp: BLOCKED_RU (check-host: BLOCKED_RU, Globalping: BLOCKED_RU)
-🟢 22/tcp: OK (check-host: OK)
-
-check-host (443/tcp): BLOCKED_RU
-  ✗ ru1 · Moscow · AS14576: Connection timed out
-  ✗ ru2 · Moscow · AS208626: Connection refused
-  ✗ ru3 · Saint Petersburg · AS207713: Connection refused
-  ✗ ru4 · Saint Petersburg · AS203273: Connection timed out
-  ✗ ru5 · Moscow · AS203273: Connection timed out
-  ✓ [DE] de1 · Nuremberg · AS24940: 21 мс
-  ✓ [NL] nl1 · Amsterdam · AS14576: 3 мс
-  🔗 отчёт: https://check-host.net/check-report/...
-
-Globalping (443/tcp): BLOCKED_RU
-  ✗ Moscow · Yandex.Cloud · AS200350: нет ответа (0/3)
-  ✗ Moscow · Timeweb · AS9123: нет ответа (0/3)
-  ✗ Saint Petersburg · Selectel · AS49505: нет ответа (0/3)
-  ✓ [DE] Falkenstein · Hetzner Online · AS24940: 7.8 мс
-  ✓ [NL] Amsterdam · DELUXHOST · AS214677: 11.2 мс
-  🔗 замер: https://globalping.io/?measurement=...
-```
-
-The other messages start with `🟠 Блокировка у части сетей РФ` (with lists of networks that connect and that do not), `🟡 Частичная недоступность из РФ`, `⚫ Сервер недоступен` and `🟢 Восстановлен` (with the downtime). Times are shown in the time zone of `daily_summary_time` (Europe/Moscow by default).
+An alert and its all-clear are shown in the picture at the top. The other messages start with `🟠 Блокировка у части сетей РФ` (with lists of networks that connect and that do not), `🟡 Частичная недоступность из РФ`, `⚫ Сервер недоступен` and `🟢 Восстановлен` (with the downtime). Times are shown in the time zone of `daily_summary_time` (Europe/Moscow by default).
 
 ## Sources and their limits
 
@@ -197,7 +207,7 @@ On 429 the source waits for `Retry-After` / `X-RateLimit-Reset` and returns `UNK
 
 So while a block is confirmed and check-host keeps showing it, Globalping is not used. `SPLIT_RU` is the exception: check-host cannot see it, so recovery from it is not counted without Globalping.
 
-A repeat within `reuse_window_minutes` uses the same probes: the previous measurement id goes into `locations`. If the API answers 422 (the measurement expired), new probes are taken. Without the `eyeball-network` tag Globalping kept returning the same three datacenters in Russia, so the probes in Russia are asked for as 2 home-network ones (`ru_eyeball_probes`) and 1 datacenter one; if there are none (422 `no_probes_found`), any 3 in Russia.
+A repeat within `reuse_window_minutes` uses the same probes: the previous measurement id goes into `locations`. If the API answers 422 (the measurement expired), new probes are taken. Without the `eyeball-network` tag Globalping kept returning the same three datacenters in Russia, so the probes in Russia are asked for as 2 with this tag (`ru_eyeball_probes`) and 1 datacenter one; if there are none with it (422 `no_probes_found`), any 3 in Russia.
 
 #### Broken probes
 
@@ -327,6 +337,7 @@ interval_minutes: 10
 confirm_count: 2
 alert_raise_minutes: 20
 alert_clear_minutes: 30
+alert_min_networks: 2         # how many networks must fail for a PARTIAL_RU alert
 daily_summary_time: "10:00 Europe/Moscow"
 ru_nodes: auto                # or an explicit list of check-host nodes
 control_nodes: [de, nl]       # country codes or node ids

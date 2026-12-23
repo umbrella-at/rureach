@@ -13,7 +13,9 @@ def test_readme_links_are_absolute():
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     urls = [m.group(3) for m in re.finditer(r"(!?)\[((?:[^\[\]]|\[[^\]]*\])*)\]\(([^)\s]+)\)", text)]
     assert urls, "no links found: the pattern is broken"
-    assert [u for u in urls if not u.startswith(("https://", "http://", "mailto:"))] == []
+    images = re.findall(r'<img src="([^"]+)"', text)
+    assert images == ["https://raw.githubusercontent.com/umbrella-at/rureach/main/docs/alert.png"]
+    assert [u for u in urls + images if not u.startswith(("https://", "http://", "mailto:"))] == []
 
 
 def test_version_is_the_same_in_pyproject_and_package():
