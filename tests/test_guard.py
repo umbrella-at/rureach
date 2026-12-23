@@ -175,6 +175,8 @@ def test_root_is_refused_a_database_of_another_user_before_opening_it(config, as
 def test_root_is_refused_when_the_database_file_belongs_to_another_user(config, as_root, monkeypatch, capsys):
     """A root-owned directory the service may write to (group rights) with the service's database in it."""
     (as_root / "state.db").write_bytes(b"")
+    if os.getuid() == 0:  # tests run as real root: the file it has just made is its own, give it away as well
+        os.chown(as_root / "state.db", 65534, 65534)
     real_owner = guard._owner_uid
     monkeypatch.setattr(guard, "_owner_uid", lambda p: 0 if p == as_root else real_owner(p))
     assert main(["-c", str(config), "status"]) == 2
