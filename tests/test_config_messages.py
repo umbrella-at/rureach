@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -134,7 +135,7 @@ def test_server_name_with_address_characters_is_a_config_error(tmp_path, capsys,
     path = tmp_path / "config.yaml"
     # a double-quoted YAML string, so that "\\t" becomes a real tab
     path.write_text(f"database: {tmp_path / 'state.db'}\nservers:\n  - {{name: {json.dumps(name)}, ip: 203.0.113.10, ports: [443]}}\n")
-    assert main(["-c", str(path), "--env", str(tmp_path / "none.env"), "status"]) == 2
+    assert main(["-c", str(path), "--env", os.devnull, "status"]) == 2
     err = capsys.readouterr().err
     assert f"ошибка конфигурации: servers[0]: имя {name!r} содержит {shown};" in err
     assert "в имени сервера нельзя . : [ ] и пробелы, иначе rureach check примет его за адрес" in err
@@ -151,5 +152,5 @@ def test_server_name_with_hyphen_and_underscore_loads(tmp_path, capsys):
         "  - {name: ams_2, ip: 198.51.100.7, ports: [22]}\n"
     )
     assert [s.name for s in load_config(path, env_file=None).servers] == ["fra-edge-gateway-01", "ams_2"]
-    assert main(["-c", str(path), "--env", str(tmp_path / "none.env"), "status"]) == 0
+    assert main(["-c", str(path), "--env", os.devnull, "status"]) == 0
     assert "fra-edge-gateway-01" in capsys.readouterr().out

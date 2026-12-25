@@ -39,6 +39,8 @@ BLIND_ENTER = 0.8
 BLIND_EXIT = 0.3  # well below BLIND_ENTER: with one server a single good check of three must not end it
 BLIND_MIN_ANSWERS = 3  # one server with one port gives three answers in 30 minutes
 SUMMARY_NO_VERDICT_SHARE = 0.05  # the daily summary mentions checks without a verdict from this share on
+SUMMARY_RETRY_SECONDS = 300
+SUMMARY_RETRY_FOR = 2 * 3600  # later than this the summary of the day is not worth sending
 
 
 class SourceTrouble:
@@ -566,13 +568,31 @@ class Monitor:
         return "Сбои check-host за сутки: " + ", ".join(parts) if parts else None
 
     async def _summary_loop(self) -> None:
+        # summary_due: the time of a summary that has not gone yet. It is in the database, so a restart neither loses
+        # the summary nor sends it again.
+        due = self.store.get_meta("summary_due")
+        if due is not None and self.clock() - due > SUMMARY_RETRY_FOR:
+            due = None
         while True:
-            await self.sleep(max(1.0, self.next_summary_at(self.clock()) - self.clock()))
             try:
-                await self.notifier.send(self.summary_text())
+                if due is None:
+                    due = self.next_summary_at(self.clock())
+                    await self.sleep(max(1.0, due - self.clock()))
+                    self.store.set_meta("summary_due", due)
+                await self._deliver_summary(due)
+                self.store.set_meta("summary_due", None)
             except Exception:  # noqa: BLE001
                 log.exception("ошибка ежедневной сводки")
+            due = None
             await self.sleep(61)
+
+    async def _deliver_summary(self, due: float) -> None:
+        while not await self.notifier.send(self.summary_text(), once=True):
+            if self.clock() + SUMMARY_RETRY_SECONDS - due > SUMMARY_RETRY_FOR:
+                log.warning("ежедневная сводка не ушла за два часа, следующая по расписанию")
+                return
+            log.info("ежедневная сводка не ушла, повтор через %d мин", SUMMARY_RETRY_SECONDS // 60)
+            await self.sleep(SUMMARY_RETRY_SECONDS)
 
     async def refresh_nodes(self) -> None:
         try:
@@ -624,6 +644,11 @@ class Monitor:
         return removed
 
     async def run(self) -> None:
+        # a server removed during an alert and added again later must start clean: with the old state it would
+        # look already reported, and a new problem would stay silent
+        gone = self.store.forget_servers_except(list(self.servers))
+        if gone:
+            log.info("забыто состояние серверов, которых нет в конфиге: %s", ", ".join(gone))
         await self.refresh_nodes()
         self.cleanup_history()
         servers = list(self.servers.values())

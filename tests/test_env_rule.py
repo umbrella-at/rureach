@@ -74,3 +74,28 @@ def test_default_file_fills_in_what_the_environment_lacks(tmp_path, environ):
     environ.pop("GLOBALPING_TOKEN")
     (tmp_path / ".env").write_text("GLOBALPING_TOKEN=token-from-dotenv\n")
     assert token_used(tmp_path) == "Bearer token-from-dotenv"
+
+
+# ---------------------------------------------------------------- a file that somebody named must exist
+def status_code(tmp_path, *flags: str) -> int:
+    config = tmp_path / "config.yaml"
+    config.write_text(f"database: {tmp_path / 'state.db'}\nservers: []\n")
+    return main(["-c", str(config), *flags, "status"])
+
+
+def test_missing_file_named_by_the_flag_is_an_error(tmp_path, environ, capsys):
+    assert status_code(tmp_path, "--env", str(tmp_path / "typo.env")) == 2
+    assert f"файл не найден: {tmp_path / 'typo.env'}" in capsys.readouterr().err
+    assert not (tmp_path / "state.db").exists()
+
+
+def test_missing_file_named_by_rureach_env_is_an_error(tmp_path, environ, capsys):
+    environ["RUREACH_ENV"] = str(tmp_path / "typo.env")
+    assert status_code(tmp_path) == 2
+    assert f"файл не найден: {tmp_path / 'typo.env'}" in capsys.readouterr().err
+
+
+def test_only_the_default_file_may_be_missing(tmp_path, environ, capsys):
+    assert status_code(tmp_path) == 0
+    environ["RUREACH_ENV"] = ""  # set to nothing: no file at all, as before
+    assert status_code(tmp_path) == 0

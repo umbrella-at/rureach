@@ -1,8 +1,8 @@
 [project]
 name = "rureach"
-version = "0.5.0"
+version = "0.6.0"
 description = "Monitor whether your servers (IP:port) are reachable from Russia via check-host.net and Globalping, with Telegram alerts."
-readme = "README.md"
+readme = "README.en.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [
@@ -29,7 +29,7 @@ dependencies = [
     "httpx>=0.29.0,<0.30",
     "pyyaml>=6.0.5,<7",
     "python-dotenv>=1.2.4,<2",
-    "tzdata; sys_platform == 'win32'",
+    "tzdata",  # small Linux images have no time zones of their own
 ]
 
 [project.scripts]

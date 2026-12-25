@@ -46,7 +46,7 @@ globalping:
   reuse_window_minutes: 30    # a repeat within this window uses the same probes (locations = measurement id)
   # Control targets "ip:port" known to be reachable from Russia. An RU probe that cannot connect to the
   # server is re-run on them: if it cannot reach a control target that other RU probes reach, the probe
-  # is broken and is not counted. Empty: screening is off. README: "Broken probes".
+  # is broken and is not counted. Empty: screening is off. docs/details.en.md: "Broken probes".
   canaries: []
   # canaries: ["198.51.100.30:443", "198.51.100.40:443"]
   # Russian targets that stay open under whitelist filtering (large Russian sites). A home or mobile probe

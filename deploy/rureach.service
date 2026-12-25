@@ -8,7 +8,9 @@ Type=simple
 User=rureach
 Group=rureach
 WorkingDirectory=/opt/rureach
-ExecStart=/opt/rureach/.venv/bin/rureach -c /etc/rureach/config.yaml --env /etc/rureach/.env run
+Environment=RUREACH_CONFIG=/etc/rureach/config.yaml
+Environment=RUREACH_ENV=/etc/rureach/.env
+ExecStart=/opt/rureach/.venv/bin/rureach run
 Restart=always
 RestartSec=10
 StateDirectory=rureach

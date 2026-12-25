@@ -161,6 +161,19 @@ class Store:
             ),
         )
 
+    def forget_servers_except(self, names: list[str]) -> list[str]:
+        """Drop the state of servers that are no longer in the config; returns their names. The history stays."""
+        keep = set(names)
+        known = {r["server"] for r in self.db.execute("SELECT server FROM state")}
+        for prefix in ("alert:", "confirmed_ports:"):
+            rows = self.db.execute("SELECT key FROM meta WHERE substr(key, 1, ?) = ?", (len(prefix), prefix))
+            known |= {r["key"][len(prefix):] for r in rows}
+        gone = sorted(known - keep)
+        for name in gone:
+            self.db.execute("DELETE FROM state WHERE server=?", (name,))
+            self.db.execute("DELETE FROM meta WHERE key IN (?, ?)", (f"alert:{name}", f"confirmed_ports:{name}"))
+        return gone
+
     # --- Globalping budget ---
     def add_spend(self, tests: int, priority: str, measurement_id: str | None, ts: float | None = None) -> None:
         self.db.execute(

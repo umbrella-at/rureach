@@ -13,8 +13,14 @@ import httpx
 log = logging.getLogger(__name__)
 
 
+# The request did not get to Telegram whole. After any other failure, a read timeout for example, it may have.
+NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout, httpx.WriteError, httpx.WriteTimeout)
+
+
 class Notifier(Protocol):
-    async def send(self, text: str) -> bool: ...
+    async def send(self, text: str, once: bool = False) -> bool:
+        """True: delivered. once: rather not at all than twice, so a message that may have got there counts as delivered."""
+        ...
 
     async def aclose(self) -> None: ...
 
@@ -29,7 +35,7 @@ class StdoutNotifier:
         self.stream = stream or sys.stdout
         self.sent: list[str] = []
 
-    async def send(self, text: str) -> bool:
+    async def send(self, text: str, once: bool = False) -> bool:
         self.sent.append(text)
         print("=" * 60 + "\n[dry-run] сообщение в Telegram:\n" + html_to_text(text) + "\n" + "=" * 60,
               file=self.stream, flush=True)
@@ -46,7 +52,7 @@ class TelegramNotifier:
         self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(20.0))
         self.sleep = sleep
 
-    async def send(self, text: str) -> bool:
+    async def send(self, text: str, once: bool = False) -> bool:
         payload = {
             "chat_id": self.chat_id,
             "text": text,
@@ -58,6 +64,9 @@ class TelegramNotifier:
                 r = await self.client.post(self.url, json=payload)
             except httpx.HTTPError as e:
                 log.warning("telegram: %s", type(e).__name__)
+                if once and not isinstance(e, NOT_SENT):
+                    log.warning("telegram: ответа нет, сообщение могло дойти, второй раз не отправляю")
+                    return True
                 await self.sleep(2**attempt * 2)
                 continue
             if r.status_code == 200:

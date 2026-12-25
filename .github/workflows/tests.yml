@@ -30,7 +30,8 @@ jobs:
         run: |
           uv run --locked rureach --version
           uv run --locked rureach --help
-      - run: bash -n deploy/install.sh
+      - run: for f in deploy/*.sh; do bash -n "$f"; done
+      - run: shellcheck --version && shellcheck deploy/*.sh
 
   gitleaks:
     # Secret scan of the whole history. The release binary is fetched directly and checked against

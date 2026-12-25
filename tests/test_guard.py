@@ -202,7 +202,7 @@ def test_root_without_a_database_directory_yet_is_not_refused(config, as_root, t
 def test_version_and_help_as_root_are_not_refused(config, as_root, capsys):
     with pytest.raises(SystemExit) as e:
         main(["--version"])
-    assert e.value.code == 0 and re.fullmatch(r"\d+\.\d+\.\d+", capsys.readouterr().out.strip())
+    assert e.value.code == 0 and re.fullmatch(r"\d+\.\d+\.\d+(\.dev\d+)?", capsys.readouterr().out.strip())
     with pytest.raises(SystemExit) as e:
         main(["check", "--help"])
     assert e.value.code == 0 and "коды выхода" in capsys.readouterr().out

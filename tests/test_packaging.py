@@ -1,4 +1,4 @@
-"""What PyPI shows: README.md without the repository around it, and one version everywhere."""
+"""What PyPI shows: README.en.md without the repository around it, and one version everywhere."""
 import re
 import tomllib
 from pathlib import Path
@@ -9,8 +9,10 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_readme_links_are_absolute():
-    """PyPI renders README.md alone: README.ru.md, LICENSE and #anchors must point to GitHub."""
-    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    """PyPI renders the file alone: links to the other files and the picture must point to GitHub."""
+    name = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["readme"]
+    assert name == "README.en.md"
+    text = (ROOT / name).read_text(encoding="utf-8")
     urls = [m.group(3) for m in re.finditer(r"(!?)\[((?:[^\[\]]|\[[^\]]*\])*)\]\(([^)\s]+)\)", text)]
     assert urls, "no links found: the pattern is broken"
     images = re.findall(r'<img src="([^"]+)"', text)

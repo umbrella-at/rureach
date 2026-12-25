@@ -1,6 +1,6 @@
 """Globalping source: TCP ping (SYN to the port) from probes in Russia and in control countries.
 
-Probe status interpretation (based on the results of research/probe_apis.py, see README):
+Probe status interpretation (based on the results of research/probe_apis.py, see docs/details.en.md):
   offline                 probe unavailable (happens only when repeating by measurement id) -> excluded
   failed                  test not run; on an IP target seen only when the probe/resolver itself
                           failed, with no connection to the port made -> excluded

@@ -1,7 +1,7 @@
 name: release
 
-# A published GitHub Release builds the sdist and the wheel, checks them and publishes them to PyPI
-# through Trusted Publishing (OIDC): there is no PyPI token anywhere. The PyPI publisher is bound to
+# A published GitHub Release (made with deploy/release.sh) builds the sdist and the wheel, checks them and publishes
+# them to PyPI through Trusted Publishing (OIDC): there is no PyPI token anywhere. The PyPI publisher is bound to
 # this repository, this file and the environment "pypi".
 on:
   release:
@@ -34,6 +34,16 @@ jobs:
           echo "tag $TAG, pyproject $version"
           test "$TAG" = "v$version"
           echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: the release carries get.sh of this very tag
+        # People install rureach with releases/latest/download/get.sh. It must be deploy/get.sh of the tag with nothing
+        # but the tag written in.
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAG" --pattern get.sh --dir "$RUNNER_TEMP/release"
+          test "$(grep -cxF "    local release=\"$TAG\"" "$RUNNER_TEMP/release/get.sh")" = 1
+          sed "s/^    local release=\"$TAG\"\$/    local release=\"\"/" "$RUNNER_TEMP/release/get.sh" | cmp - deploy/get.sh
       - name: exactly one sdist and one wheel
         run: |
           ls -l dist

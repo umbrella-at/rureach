@@ -2,6 +2,7 @@
 
 check-host and Globalping answer from fixtures through respx; the whole CLI runs as a user starts it.
 """
+import os
 import re
 
 import pytest
@@ -67,7 +68,7 @@ def _rows(out: str) -> dict[str, tuple[str, str]]:
 @respx.mock
 def test_once_prints_class_per_server_and_port(tmp_path, capsys, no_secrets):
     _, gp_create, telegram = mock_apis(CASES)
-    code = main(["-c", str(_config(tmp_path)), "--env", str(tmp_path / "missing.env"), "--once"])
+    code = main(["-c", str(_config(tmp_path)), "--env", os.devnull, "--once"])
     out = capsys.readouterr().out
     assert code == 0
     rows = _rows(out)

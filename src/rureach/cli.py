@@ -1,7 +1,8 @@
-"""CLI: run | check | status | test-alert | budget, and --once.
+"""CLI: run | check | status | test-alert | budget, --once, and setup | add | remove | uninstall.
 
 `check IP:port ...` is the quick check: no config, a .env only with an explicit --env, no database, nothing
-written to disk.
+written to disk. setup, add, remove and uninstall work on the server installed by deploy/install.sh: as root,
+without the config of the command line and without the database.
 """
 from __future__ import annotations
 
@@ -58,8 +59,9 @@ def make_sources(cfg: Config, store: Store) -> tuple[CheckHostSource, Globalping
 
 # ---------------------------------------------------------------- check: targets and exit codes
 MAX_TARGETS = 10
-# Exit codes of check (README, "Quick check"); --once returns 0 whenever the pass finished.
+# Exit codes of check (docs/details.en.md, "Quick check"); --once returns 0 whenever the pass finished.
 EXIT_OK, EXIT_PROBLEM, EXIT_USAGE, EXIT_UNKNOWN = 0, 1, 2, 3
+SYSTEM_COMMANDS = {"setup", "add", "remove", "uninstall"}
 PROBLEM_STATUSES = {Status.BLOCKED_RU, Status.SPLIT_RU, Status.PARTIAL_RU, Status.DOWN}
 
 
@@ -319,6 +321,58 @@ def file_error(e: OSError) -> str:
     return f"ошибка чтения {e.filename}: {e.strerror}"
 
 
+def run_system_command(args: argparse.Namespace) -> int:
+    """setup, add, remove, uninstall. Whatever goes wrong, the bot token must not get to the screen or a log."""
+    import traceback
+
+    from .botapi import redact
+    from .dialog import Dialog, Interrupted
+    from .host import Host
+    from .wizard import INSTALL, MANUAL, Stop, Wizard, remove
+
+    logging.disable(logging.CRITICAL)  # the sources and the notifier log for a service, here a person reads the screen
+    host, dialog = Host(), Dialog()
+    try:
+        if not host.service_installed():
+            raise Stop(f"Эта команда работает на сервере, где rureach установлен как служба. Установить:\n{INSTALL}")
+        if not host.is_root():
+            raise Stop(f"Нужны права root: sudo rureach {args.cmd}")
+        if args.cmd == "remove":
+            with host.exclusive(lambda: False) as free:
+                if not free:
+                    raise Stop("Сейчас открыт мастер настройки. Закройте его и повторите.")
+                return remove(host, dialog, args.name)
+        if not host.has_terminal():
+            quiet = args.cmd == "setup" and args.if_needed and Wizard(host, dialog).already_works()
+            if quiet:
+                return 0
+            raise Stop(f"Здесь нет терминала, поэтому задать вопросы не получится. Как настроить вручную:\n{MANUAL}")
+        with host.exclusive(lambda: dialog.yes("Мастер уже открыт в другом окне. Закрыть его и продолжить здесь?")) as free:
+            if not free:
+                raise Stop("Хорошо, здесь ничего не делаю.", 1)
+            host.drop_leftovers()
+            if args.cmd == "uninstall":
+                from .uninstall import uninstall
+
+                return uninstall(host, dialog)
+            wizard = Wizard(host, dialog)
+            return wizard.add(args.target) if args.cmd == "add" else wizard.setup(args.if_needed)
+    except Stop as e:
+        dialog.say(f"\n{e}")
+        return e.code
+    except (Interrupted, KeyboardInterrupt):
+        again = " Чтобы продолжить, запустите ту же команду ещё раз." if args.cmd != "uninstall" else ""
+        dialog.say(f"\n\nПрервано.{again}")
+        return 130
+    except Exception as e:  # noqa: BLE001 - see the docstring
+        dialog.say(f"\nНеожиданная ошибка: {redact(f'{type(e).__name__}: {e}')}")
+        if args.verbose:
+            dialog.say(redact(traceback.format_exc()))
+        else:
+            dialog.say(f"Подробности покажет та же команда с -v: {host.command('rureach', '-v', args.cmd)}")
+        return 1
+
+
 def fmt_target(ip: str, port: int) -> str:
     """203.0.113.10:443, [2001:db8::1]:443."""
     return f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
@@ -498,6 +552,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub.add_parser("status", help="текущее состояние из БД")
     sub.add_parser("test-alert", help="тестовое сообщение в Telegram")
+    s = sub.add_parser("setup", help="мастер настройки на сервере: бот, чат, список серверов, запуск службы (от root)")
+    s.add_argument("--if-needed", action="store_true", help=argparse.SUPPRESS)  # get.sh: ask nothing when all is set
+    a = sub.add_parser("add", help="добавить сервер в настройки службы (от root)")
+    a.add_argument("target", nargs="?", metavar="IP[:порт]", help="без порта rureach сам посмотрит, какие открыты")
+    r = sub.add_parser("remove", help="убрать сервер из настроек службы (от root)")
+    r.add_argument("name", metavar="ИМЯ", help="имя, как в rureach status")
+    sub.add_parser("uninstall", help="удалить rureach с сервера (от root)")
     b = sub.add_parser("budget", help="расход тестов Globalping за последний час")
     b.add_argument("--local", action="store_true", help="не спрашивать /v1/limits у API")
     return p
@@ -509,7 +570,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.once and args.cmd:
         parser.error("--once запускается без команды")
     if not args.once and not args.cmd:
-        parser.error("нужна команда (run, check, status, budget, test-alert) или --once")
+        parser.error("нужна команда (run, check, status, budget, test-alert, setup, add, remove, uninstall) или --once")
+    if args.cmd in SYSTEM_COMMANDS:
+        if args.env is not None or args.config != os.environ.get("RUREACH_CONFIG", "config.yaml"):
+            parser.error(f"{args.cmd} меняет настройки службы в /etc/rureach, -c и --env с ним не используются")
+        return run_system_command(args)
     if args.cmd == "check" and any(is_address(t) for t in args.targets):
         # quick check: decided before load_config, so no config.yaml or .env is ever opened
         setup_logging(args.verbose, quiet=True)
@@ -519,9 +584,11 @@ def main(argv: list[str] | None = None) -> int:
     # one rule for --env in every mode: a file named by the flag wins over the environment; the default
     # file ($RUREACH_ENV or .env) only fills in what the environment lacks
     explicit_env = args.env is not None
-    env_file = args.env if explicit_env else os.environ.get("RUREACH_ENV", ".env")
+    named = args.env if explicit_env else os.environ.get("RUREACH_ENV")
+    env_file = ".env" if named is None else named
     try:
-        cfg = load_config(args.config, env_file, env_override=explicit_env)
+        # RUREACH_ENV set to an empty value still means "no file"
+        cfg = load_config(args.config, env_file, env_override=explicit_env, env_required=explicit_env or bool(named))
         if args.once:
             return asyncio.run(cmd_once(cfg, args))
         if args.cmd == "run":

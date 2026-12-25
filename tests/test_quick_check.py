@@ -286,11 +286,11 @@ def test_explicit_env_file_that_is_missing_exits_2_without_requests(tmp_path, ca
 
 def test_config_commands_still_take_rureach_env(tmp_path, monkeypatch, no_secrets):
     """--env defaults to None only to tell an explicit flag apart: status, check NAME and run keep RUREACH_ENV,
-    and only a file named by the flag wins over the environment."""
+    only a file named by the flag wins over the environment, and only the default ./.env may be missing."""
     seen = []
 
-    def load_config(path, env_file, env_override):
-        seen.append((path, env_file, env_override))
+    def load_config(path, env_file, env_override, env_required):
+        seen.append((path, env_file, env_override, env_required))
         raise cli.ConfigError("stop here")
 
     monkeypatch.setattr(cli, "load_config", load_config)
@@ -302,10 +302,10 @@ def test_config_commands_still_take_rureach_env(tmp_path, monkeypatch, no_secret
     monkeypatch.delenv("RUREACH_ENV")
     assert main(["status"]) == 2
     assert seen == [
-        ("/etc/rureach/config.yaml", "/etc/rureach/.env", False),
-        ("/etc/rureach/config.yaml", "/tmp/other.env", True),
-        ("/tmp/x.yaml", "/etc/rureach/.env", False),
-        ("/etc/rureach/config.yaml", ".env", False),
+        ("/etc/rureach/config.yaml", "/etc/rureach/.env", False, True),
+        ("/etc/rureach/config.yaml", "/tmp/other.env", True, True),
+        ("/tmp/x.yaml", "/etc/rureach/.env", False, True),
+        ("/etc/rureach/config.yaml", ".env", False, False),
     ]
 
 

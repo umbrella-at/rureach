@@ -4,6 +4,7 @@ Networks are documentation ASNs (RFC 5398). check-host: ru1 is in AS64496, ru2 a
 Globalping: gp0 and gp1 are home networks AS64498 and AS64499, gp2 is a datacenter in AS64500.
 """
 import json
+import os
 import re
 
 import conftest
@@ -279,7 +280,7 @@ async def test_value_3_needs_three_networks():
 def test_wrong_value_is_a_config_error(tmp_path, capsys, value):
     path = tmp_path / "config.yaml"
     path.write_text(f"alert_min_networks: {value}\ndatabase: {tmp_path / 'state.db'}\nservers: []\n")
-    assert main(["-c", str(path), "--env", str(tmp_path / "no.env"), "status"]) == 2
+    assert main(["-c", str(path), "--env", os.devnull, "status"]) == 2
     assert "ошибка конфигурации: alert_min_networks: целое число от 1, получено" in capsys.readouterr().err
 
 
@@ -475,7 +476,7 @@ def apis(monkeypatch, tmp_path):
 
 
 def test_once_shows_the_note_under_the_server(apis, capsys):
-    assert main(["-c", apis(), "--env", "missing.env", "--once"]) == 0
+    assert main(["-c", apis(), "--env", os.devnull, "--once"]) == 0
     lines = capsys.readouterr().out.splitlines()
     i = next(i for i, line in enumerate(lines) if line.startswith("weak-1"))
     assert "PARTIAL_RU" in lines[i] and lines[i + 1] == "  weak-1: сбой только из одной сети: AS64497"
@@ -483,7 +484,7 @@ def test_once_shows_the_note_under_the_server(apis, capsys):
 
 
 def test_once_with_value_1_has_no_note(apis, capsys):
-    assert main(["-c", apis(1), "--env", "missing.env", "--once"]) == 0
+    assert main(["-c", apis(1), "--env", os.devnull, "--once"]) == 0
     assert NOTE not in capsys.readouterr().out
 
 
@@ -500,7 +501,7 @@ def test_quick_check_puts_the_ports_of_one_address_together(apis, capsys):
 
 
 def test_check_name_shows_the_note(apis, capsys):
-    assert main(["-c", apis(), "--env", "missing.env", "check", "weak-1"]) == 1
+    assert main(["-c", apis(), "--env", os.devnull, "check", "weak-1"]) == 1
     assert "  weak-1: сбой только из одной сети: AS64497" in capsys.readouterr().out
 
 
@@ -512,7 +513,7 @@ async def test_status_shows_the_note(tmp_path, capsys):
     net.gp_down = True
 
     def status() -> str:
-        assert main(["-c", str(path), "--env", str(tmp_path / "no.env"), "status"]) == 0
+        assert main(["-c", str(path), "--env", os.devnull, "status"]) == 0
         return next(line for line in capsys.readouterr().out.splitlines() if line.startswith("ams-2"))
 
     net.fail = {443: {"ru1"}}

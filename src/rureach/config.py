@@ -240,16 +240,32 @@ def _parse_server(raw: dict[str, Any], idx: int) -> Server:
     return Server(name=name, ip=str(raw["ip"]), checks=checks, tags=[str(t) for t in raw.get("tags") or []])
 
 
-def load_config(path: str | Path, env_file: str | Path | None = ".env", env_override: bool = False) -> Config:
+def load_config(
+    path: str | Path, env_file: str | Path | None = ".env", env_override: bool = False, env_required: bool = False
+) -> Config:
     """env_override: values of env_file win over the process environment (the file was named by --env);
-    otherwise the file only fills in variables the environment does not have."""
-    if env_file and Path(env_file).exists():
+    otherwise the file only fills in variables the environment does not have.
+    env_required: somebody named the file, so its absence is an error; only the default ./.env may be missing."""
+    if env_file is not None and (env_required or (env_file and Path(env_file).exists())):
         from dotenv import load_dotenv
 
-        load_dotenv(env_file, override=env_override)
+        with open(env_file, encoding="utf-8") as f:
+            load_dotenv(stream=f, override=env_override)
 
     with open(path, encoding="utf-8") as f:
-        raw = yaml.safe_load(f) or {}
+        cfg = parse_config(f.read())
+    cfg.globalping.token = os.environ.get("GLOBALPING_TOKEN") or None
+    cfg.telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN") or None
+    cfg.telegram_chat_id = os.environ.get("TELEGRAM_CHAT_ID") or None
+    cfg.heartbeat_url = os.environ.get("HEARTBEAT_URL") or cfg.heartbeat_url
+    return cfg
+
+
+def parse_config(text: str) -> Config:
+    """The text of config.yaml, without secrets: neither .env nor the environment is read."""
+    raw = yaml.safe_load(text) or {}
+    if not isinstance(raw, dict):
+        raise ConfigError("ожидаются настройки вида ключ: значение")
 
     servers = [_parse_server(s, i) for i, s in enumerate(raw.pop("servers", None) or [])]
     names = [s.name for s in servers]
@@ -273,7 +289,6 @@ def load_config(path: str | Path, env_file: str | Path | None = ".env", env_over
     if shares:
         gp.budget_shares = {**gp.budget_shares, **{k: float(v) for k, v in shares.items()}}
     gp.control_countries = [c.upper() for c in gp.control_countries]
-    gp.token = os.environ.get("GLOBALPING_TOKEN") or None
     if not 1 <= gp.packets <= 16:
         raise ConfigError("globalping.packets: 1..16")
     for key in ("canaries", "ru_canaries"):
@@ -299,7 +314,4 @@ def load_config(path: str | Path, env_file: str | Path | None = ".env", env_over
     n = cfg.alert_min_networks
     if isinstance(n, bool) or not isinstance(n, int) or n < 1:
         raise ConfigError(f"alert_min_networks: целое число от 1, получено {n!r}")
-    cfg.telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN") or None
-    cfg.telegram_chat_id = os.environ.get("TELEGRAM_CHAT_ID") or None
-    cfg.heartbeat_url = os.environ.get("HEARTBEAT_URL") or cfg.heartbeat_url
     return cfg
