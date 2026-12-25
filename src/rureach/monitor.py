@@ -18,6 +18,7 @@ from .classifier import (
     combine,
     failed_networks,
     is_weak,
+    merge_networks,
     weak_networks,
 )
 from .config import Config, Server
@@ -403,7 +404,7 @@ class Monitor:
             if found is None:
                 return None
             out.update(found)
-        return out
+        return set(merge_networks(out))
 
     async def _observe(self, server: Server, ports: dict[int, Combined]) -> ServerState:
         now = self.clock()
@@ -545,7 +546,7 @@ class Monitor:
                 weak += bool(found)
                 seen.update(found)
             if weak:
-                parts.append(f"{s.name} {weak}/{total} ({messages.networks_text(sorted(seen))})")
+                parts.append(f"{s.name} {weak}/{total} ({messages.networks_text(merge_networks(seen))})")
         return messages.weak_summary_line(parts, self.cfg.alert_min_networks) if parts else None
 
     def _no_verdict_line(self) -> str | None:

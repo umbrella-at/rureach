@@ -14,6 +14,7 @@ from test_monitor import Clock
 import rureach.cli as cli
 from rureach.cli import main
 from rureach.config import Config, GlobalpingConfig, PortCheck, Server
+from rureach.messages import weak_note
 from rureach.models import NodeResult, SourceResult
 from rureach.monitor import Monitor
 from rureach.notify import StdoutNotifier
@@ -174,6 +175,82 @@ async def test_other_classes_alert_from_a_single_network(fail, gp_fail, title):
     await rounds(mon, clock, 3)
     assert len(notifier.sent) == 1 and title in notifier.sent[0]
     assert store.last_failed_networks("fra-1", 443) == ["AS64496"]
+
+
+# ---------------------------------------------------------------- a probe that reaches nothing abroad
+def foreign_closed(net, *probes):
+    """As globalping.screen_probes marks a home probe that fails the foreign canaries and reaches the Russian ones."""
+    real = net.check
+
+    async def check(ip, port, priority=None, **kw):
+        r = await real(ip, port, priority, **kw)
+        for k, n in r.nodes.items():
+            if n.ok is False and k.split(":")[0] in probes:
+                n.error_kind = "foreign_closed"
+        return r
+
+    net.check = check
+
+
+async def test_probe_that_reaches_nothing_abroad_is_not_a_second_network():
+    mon, net, notifier, clock, store = make()
+    foreign_closed(net, "gp0")
+    net.fail, net.gp_fail = {443: {"ru1"}}, {443: {"gp0"}}
+    await rounds(mon, clock, 6)
+    assert notifier.sent == []
+    assert json.loads(store.last_check("fra-1", "combined")["nodes_json"])["networks"] == ["AS64496", "~AS64498"]
+    assert "без тревоги: fra-1 6/6 (AS64496, AS64498 [похоже на белые списки])" in mon.summary_text()
+    net.fail = {443: {"ru1", "ru2"}}  # two networks without it
+    await rounds(mon, clock, 3)
+    assert len(notifier.sent) == 1
+
+
+async def test_failure_seen_only_by_such_a_probe_raises_no_alert_but_is_shown():
+    mon, net, notifier, clock, store = make()
+    foreign_closed(net, "gp0")
+    net.gp_fail = {443: {"gp0"}}
+    await rounds(mon, clock, 1)
+    await mon.baseline(FRA)  # check-host connects, Globalping does not: PARTIAL_RU
+    assert store.last_failed_networks("fra-1", 443) == ["~AS64498"]
+    assert notifier.sent == [] and mon._alert_state("fra-1").bad_since is None
+    assert "без тревоги: fra-1 1/2 (AS64498 [похоже на белые списки])" in mon.summary_text()
+
+
+async def test_value_1_alerts_even_from_such_a_probe():
+    mon, net, notifier, clock, _ = make(alert_min_networks=1)
+    foreign_closed(net, "gp0")
+    net.gp_fail = {443: {"gp0"}}
+    for _ in range(3):
+        await mon.baseline(FRA)
+        clock.t += 600
+    assert len(notifier.sent) == 1 and "Частичная" in notifier.sent[0]
+
+
+async def test_network_with_a_direct_failure_on_another_port_counts():
+    mon, net, notifier, clock, store = make(AMS)
+    foreign_closed(net, "gp0")
+    net.ch_nodes["ru1"] = "AS64498"  # the network of gp0
+    net.fail, net.gp_fail = {443: {"ru2"}, 22: {"ru1"}}, {443: {"gp0"}}
+    await rounds(mon, clock, 3)
+    assert store.last_failed_networks("ams-2", 443) == ["AS64497", "~AS64498"]
+    assert store.last_failed_networks("ams-2", 22) == ["AS64498"]
+    assert mon._failed_networks(AMS, {}) == {"AS64497", "AS64498"}
+    assert len(notifier.sent) == 1
+    net.fail = {443: {"ru1"}}  # the same in one check of one port
+    await rounds(mon, clock, 1)
+    assert store.last_failed_networks("ams-2", 443) == ["AS64498"]
+
+
+@pytest.mark.parametrize(
+    ("networks", "note"),
+    [
+        (["AS64496", "~AS64498"], "сбой только из одной сети: AS64496; не считается: AS64498 [похоже на белые списки]"),
+        (["~AS64498"], "сбой не считается: AS64498 [похоже на белые списки]"),
+        (["~?gp0@443"], "сбой не считается: сеть неизвестна (gp0@443) [похоже на белые списки]"),
+    ],
+)
+def test_note_names_the_network_that_is_not_counted(networks, note):
+    assert weak_note(networks) == note
 
 
 # ---------------------------------------------------------------- the setting

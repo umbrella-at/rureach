@@ -16,7 +16,7 @@ import sys
 
 from . import __version__
 from .budget import Budget
-from .classifier import Combined, Verdict, combine, is_weak, weak_networks
+from .classifier import Combined, Verdict, combine, is_weak, merge_networks, weak_networks
 from .config import Config, ConfigError, PortCheck, Server, load_config
 from .guard import Refused, acquire_monitor_lock, check_database_owner, release_monitor_lock
 from .messages import SOURCE_TITLE, fmt_ts, weak_note
@@ -393,7 +393,7 @@ def cmd_status(cfg: Config, args: argparse.Namespace) -> int:
         ports_txt = " ".join(f"{p}:{ports[p]}" for p in s.ports if p in ports)
         if st.state is Status.PARTIAL_RU:
             recorded = [store.last_failed_networks(s.name, p) for p in s.ports]
-            found = sorted({n for r in recorded for n in r or []})
+            found = merge_networks(n for r in recorded for n in r or [])
             if None not in recorded and found and is_weak(st.state, found, cfg.alert_min_networks):
                 ports_txt += f"  {weak_note(found)}"
         print(

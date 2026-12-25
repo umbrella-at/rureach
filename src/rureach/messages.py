@@ -6,7 +6,7 @@ from datetime import datetime
 from html import escape
 from zoneinfo import ZoneInfo
 
-from .classifier import Combined, Verdict
+from .classifier import FOREIGN_ONLY, Combined, Verdict
 from .config import Server
 from .models import NodeResult, Status
 from .statemachine import Transition
@@ -48,12 +48,21 @@ def fmt_duration(sec: float | None) -> str:
 
 def networks_text(networks: list[str]) -> str:
     """"AS64496, сеть неизвестна (ru9)": names from classifier.failed_networks."""
-    return ", ".join(f"сеть неизвестна ({n[1:]})" if n.startswith("?") else n for n in networks)
+    out = []
+    for n in networks:
+        name = n.removeprefix(FOREIGN_ONLY)
+        text = f"сеть неизвестна ({name[1:]})" if name.startswith("?") else name
+        out.append(f"{text} [похоже на белые списки]" if n.startswith(FOREIGN_ONLY) else text)
+    return ", ".join(out)
 
 
 def weak_note(networks: list[str]) -> str:
-    where = "одной сети" if len(networks) == 1 else f"{len(networks)} сетей"
-    return f"сбой только из {where}: {networks_text(networks)}"
+    counted = [n for n in networks if not n.startswith(FOREIGN_ONLY)]
+    skipped = networks_text([n for n in networks if n.startswith(FOREIGN_ONLY)])
+    if not counted:
+        return f"сбой не считается: {skipped}"
+    where = "одной сети" if len(counted) == 1 else f"{len(counted)} сетей"
+    return f"сбой только из {where}: {networks_text(counted)}" + (f"; не считается: {skipped}" if skipped else "")
 
 
 def weak_summary_line(parts: list[str], min_networks: int) -> str:

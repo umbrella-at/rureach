@@ -20,7 +20,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from .models import SEVERITY, NodeResult, SourceResult, Status
+from .models import FOREIGN_CLOSED, SEVERITY, NodeResult, SourceResult, Status
 
 NODE_TIMEOUT = "node_timeout"
 
@@ -81,6 +81,9 @@ def classify_source(result: SourceResult, min_ru: int = 1, min_control: int = 1)
     return v
 
 
+FOREIGN_ONLY = "~"  # prefix of a network whose failed probes reach nothing abroad (allow-lists)
+
+
 def _network(node: NodeResult, v: Verdict) -> str:
     """The ASN of a node. A node without a known ASN is a network of its own, so that no alert is lost.
 
@@ -97,18 +100,36 @@ def _network(node: NodeResult, v: Verdict) -> str:
 def failed_networks(verdicts: Iterable[Verdict]) -> list[str]:
     """Networks of the Russian nodes and probes that failed: "AS64496", or "?ru9" when the ASN is not known.
 
-    Everything the verdict counts as a failure counts here, a silent check-host node too.
+    Everything the verdict counts as a failure is listed, a silent check-host node too.
     As in combine, a source without a verdict takes no part.
+    "~AS64496": every failed probe of this network reaches nothing abroad (foreign_closed). It says nothing about
+    this very server, so is_weak does not count it, but the network is recorded and shown.
     """
-    return sorted({_network(n, v) for v in verdicts if v.status is not Status.UNKNOWN for n in v.ru_fail})
+    failed = [(_network(n, v), n) for v in verdicts if v.status is not Status.UNKNOWN for n in v.ru_fail]
+    direct = {net for net, n in failed if n.error_kind != FOREIGN_CLOSED}
+    return sorted(net if net in direct else FOREIGN_ONLY + net for net in {net for net, _ in failed})
+
+
+def merge_networks(networks: Iterable[str]) -> list[str]:
+    """Networks of several ports or checks as one list. With the mark on one port and without it on another a network counts."""
+    found = set(networks)
+    return sorted(n for n in found if not (n.startswith(FOREIGN_ONLY) and n[1:] in found))
+
+
+def counted_networks(networks: Iterable[str]) -> set[str]:
+    return {n for n in networks if not n.startswith(FOREIGN_ONLY)}
 
 
 def is_weak(observed: Status, networks: Iterable[str] | None, min_networks: int) -> bool:
     """A weak PARTIAL_RU: nodes of fewer than min_networks networks failed. It raises no alert.
 
     networks=None: they are not known (a record made before 0.5.0), so the alert must not be held back.
+    min_networks=1 switches the rule off: even a failure with no counted network raises an alert.
     """
-    return observed is Status.PARTIAL_RU and networks is not None and len(set(networks)) < min_networks
+    return (
+        observed is Status.PARTIAL_RU and networks is not None and min_networks > 1
+        and len(counted_networks(networks)) < min_networks
+    )
 
 
 def weak_networks(statuses: Iterable[Status], networks: Iterable[str], min_networks: int) -> list[str]:
@@ -116,7 +137,7 @@ def weak_networks(statuses: Iterable[Status], networks: Iterable[str], min_netwo
 
     Ports without data are left out: the class next to the note is that of the ports that have it.
     """
-    found = sorted(set(networks))
+    found = merge_networks(networks)
     return found if is_weak(worst([s for s in statuses if s is not Status.UNKNOWN]), found, min_networks) else []
 
 

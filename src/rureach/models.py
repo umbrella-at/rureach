@@ -29,6 +29,8 @@ SEVERITY = {
 }
 
 RU = "ru"
+# error_kind of a Russian probe that reaches nothing abroad but reaches Russian targets: looks like allow-lists
+FOREIGN_CLOSED = "foreign_closed"
 
 
 @dataclass

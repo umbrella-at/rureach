@@ -25,14 +25,13 @@ import httpx
 
 from ..budget import Budget
 from ..config import GlobalpingConfig
-from ..models import NodeResult, SourceResult
+from ..models import FOREIGN_CLOSED, NodeResult, SourceResult
 from .base import USER_AGENT, backoff_delay
 
 log = logging.getLogger(__name__)
 
 NAME = "globalping"
 PROBE_BROKEN = "probe_broken"
-FOREIGN_CLOSED = "foreign_closed"
 RATE_HEADERS = (
     "x-ratelimit-limit",
     "x-ratelimit-consumed",
